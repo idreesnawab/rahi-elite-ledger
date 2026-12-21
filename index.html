@@ -1,0 +1,181 @@
+
+<!DOCTYPE html>
+<html lang="ur">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RAHI ELITE Smart Ledger</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5f9;color:#14243b;font-family:Arial,sans-serif}
+header{background:#10233f;color:white;padding:22px 18px;border-bottom:4px solid #b8862b}
+header h2{margin:0;color:#e4bd68}
+header p{margin:7px 0 0;font-size:13px}
+main{padding:16px;max-width:950px;margin:auto}
+h3{margin-top:22px}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.card{background:white;padding:17px;border-radius:12px;border:1px solid #e4e7ed}
+.card small{color:#667085}
+.card strong{display:block;font-size:21px;margin-top:10px;color:#10233f}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:15px}
+button{border:0;border-radius:9px;padding:13px;background:#10233f;color:white;font-size:14px;cursor:pointer}
+.gold{background:#b8862b}
+input,select{width:100%;padding:12px;margin:7px 0;border:1px solid #ccd2dc;border-radius:8px;font-size:15px}
+.form{background:white;padding:16px;border-radius:12px;margin-top:15px}
+.tablewrap{overflow-x:auto;margin-top:12px}
+table{width:100%;border-collapse:collapse;background:white;font-size:13px}
+td,th{padding:12px 7px;border-bottom:1px solid #eee;text-align:left}
+th{background:#10233f;color:white}
+footer{text-align:center;padding:25px;color:#777;font-size:12px}
+@media(min-width:650px){.cards{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body>
+<header>
+<h2>✈ RAHI ELITE</h2>
+<p>SMART LEDGER & ACCOUNTING SYSTEM</p>
+</header>
+<main>
+<h3>Business Dashboard</h3>
+<p>Welcome to your business ledger</p>
+
+<div class="cards">
+<div class="card"><small>Total Cash</small><strong id="cash">PKR 0</strong></div>
+<div class="card"><small>Total Income</small><strong id="income">PKR 0</strong></div>
+<div class="card"><small>Total Expenses</small><strong id="expense">PKR 0</strong></div>
+<div class="card"><small>Net Balance</small><strong id="balance">PKR 0</strong></div>
+<div class="card"><small>Total Customers</small><strong id="customers">0</strong></div>
+<div class="card"><small>Transactions</small><strong id="count">0</strong></div>
+</div>
+
+<h3>Quick Actions</h3>
+<div class="actions">
+<button onclick="showForm('income')">+ Add Income</button>
+<button class="gold" onclick="showForm('expense')">+ Add Expense</button>
+<button onclick="showForm('customer')">+ Add Customer</button>
+<button onclick="showTransactions()">View Ledger</button>
+</div>
+
+<div class="form" id="form" style="display:none">
+<h3 id="formTitle">New Entry</h3>
+<input id="name" placeholder="Customer / Description">
+<input id="amount" type="number" min="1" placeholder="Amount in PKR">
+<select id="type">
+<option value="income">Income</option>
+<option value="expense">Expense</option>
+</select>
+<button class="gold" onclick="saveEntry()">Save Entry</button>
+<button onclick="hideForm()">Cancel</button>
+</div>
+
+<h3>Recent Transactions</h3>
+<div class="tablewrap">
+<table>
+<thead>
+<tr><th>Date</th><th>Description</th><th>Type</th><th>Amount</th></tr>
+</thead>
+<tbody id="entries">
+<tr><td colspan="4">No transactions yet</td></tr>
+</tbody>
+</table>
+</div>
+</main>
+<footer>RAHI ELITE SMART LEDGER • Version 1.0</footer>
+
+<script>
+let entries=[];
+let customers=0;
+let current='income';
+
+function showForm(type){
+current=type;
+document.getElementById('form').style.display='block';
+document.getElementById('formTitle').textContent=
+type==='customer'?'Add Customer':'New '+type;
+document.getElementById('type').value=
+type==='expense'?'expense':'income';
+document.getElementById('type').style.display=
+type==='customer'?'none':'block';
+document.getElementById('amount').style.display=
+type==='customer'?'none':'block';
+}
+
+function hideForm(){
+document.getElementById('form').style.display='none';
+}
+
+function saveEntry(){
+let name=document.getElementById('name').value.trim();
+let amount=Number(document.getElementById('amount').value);
+
+if(!name){
+alert('Enter a name or description');
+return;
+}
+
+if(current==='customer'){
+customers++;
+document.getElementById('customers').textContent=customers;
+}else{
+if(!amount||amount<=0){
+alert('Enter a valid amount');
+return;
+}
+entries.unshift({
+date:new Date().toLocaleDateString(),
+name:name,
+type:document.getElementById('type').value,
+amount:amount
+});
+}
+
+document.getElementById('name').value='';
+document.getElementById('amount').value='';
+hideForm();
+update();
+}
+
+function update(){
+let income=entries.filter(x=>x.type==='income')
+.reduce((s,x)=>s+x.amount,0);
+
+let expense=entries.filter(x=>x.type==='expense')
+.reduce((s,x)=>s+x.amount,0);
+
+document.getElementById('income').textContent=
+'PKR '+income.toLocaleString();
+
+document.getElementById('expense').textContent=
+'PKR '+expense.toLocaleString();
+
+document.getElementById('balance').textContent=
+'PKR '+(income-expense).toLocaleString();
+
+document.getElementById('cash').textContent=
+'PKR '+(income-expense).toLocaleString();
+
+document.getElementById('count').textContent=entries.length;
+
+document.getElementById('entries').innerHTML=
+entries.length?entries.map(x=>
+`<tr>
+<td>${x.date}</td>
+<td>${escapeText(x.name)}</td>
+<td>${x.type}</td>
+<td>PKR ${x.amount.toLocaleString()}</td>
+</tr>`).join(''):
+'<tr><td colspan="4">No transactions yet</td></tr>';
+}
+
+function escapeText(s){
+return s.replace(/[&<>"']/g,c=>
+({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function showTransactions(){
+document.querySelector('.tablewrap')
+.scrollIntoView({behavior:'smooth'});
+}
+</script>
+</body>
+</html>
