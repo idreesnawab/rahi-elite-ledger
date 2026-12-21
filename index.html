@@ -1,33 +1,33 @@
 
 <!DOCTYPE html>
-<html lang="ur">
+<html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RAHI ELITE Smart Ledger</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#f3f5f9;color:#14243b;font-family:Arial,sans-serif}
-header{background:#10233f;color:white;padding:22px 18px;border-bottom:4px solid #b8862b}
+header{background:#10233f;color:white;padding:20px;border-bottom:4px solid #b8862b}
 header h2{margin:0;color:#e4bd68}
-header p{margin:7px 0 0;font-size:13px}
+header p{font-size:12px;margin:6px 0}
 main{padding:16px;max-width:950px;margin:auto}
-h3{margin-top:22px}
-.cards{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.card{background:white;padding:17px;border-radius:12px;border:1px solid #e4e7ed}
+.card,.form{background:white;padding:16px;border-radius:12px;border:1px solid #e4e7ed;margin:12px 0}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .card small{color:#667085}
-.card strong{display:block;font-size:21px;margin-top:10px;color:#10233f}
-.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:15px}
-button{border:0;border-radius:9px;padding:13px;background:#10233f;color:white;font-size:14px;cursor:pointer}
-.gold{background:#b8862b}
+.card strong{display:block;font-size:20px;margin-top:9px;color:#10233f}
 input,select{width:100%;padding:12px;margin:7px 0;border:1px solid #ccd2dc;border-radius:8px;font-size:15px}
-.form{background:white;padding:16px;border-radius:12px;margin-top:15px}
-.tablewrap{overflow-x:auto;margin-top:12px}
+button{border:0;border-radius:8px;padding:12px;background:#10233f;color:white;margin:4px;cursor:pointer}
+.gold{background:#b8862b}
+.actions{display:flex;flex-wrap:wrap;gap:5px;margin:12px 0}
+.tablewrap{overflow-x:auto}
 table{width:100%;border-collapse:collapse;background:white;font-size:13px}
-td,th{padding:12px 7px;border-bottom:1px solid #eee;text-align:left}
+td,th{padding:11px 7px;border-bottom:1px solid #eee;text-align:left}
 th{background:#10233f;color:white}
+.hidden{display:none}
+#message{padding:10px;color:#10233f;white-space:pre-wrap}
 footer{text-align:center;padding:25px;color:#777;font-size:12px}
-@media(min-width:650px){.cards{grid-template-columns:repeat(3,1fr)}}
 </style>
 </head>
 <body>
@@ -35,147 +35,253 @@ footer{text-align:center;padding:25px;color:#777;font-size:12px}
 <h2>✈ RAHI ELITE</h2>
 <p>SMART LEDGER & ACCOUNTING SYSTEM</p>
 </header>
+
 <main>
+<div id="loginBox" class="form">
+<h3>Owner Login</h3>
+<input id="email" type="email" placeholder="Owner Email">
+<input id="password" type="password" placeholder="Password">
+<button class="gold" onclick="login()">Login</button>
+<div id="loginMessage"></div>
+</div>
+
+<div id="app" class="hidden">
+<div style="display:flex;justify-content:space-between;align-items:center">
 <h3>Business Dashboard</h3>
-<p>Welcome to your business ledger</p>
+<button onclick="logout()">Logout</button>
+</div>
+<div id="message"></div>
 
 <div class="cards">
-<div class="card"><small>Total Cash</small><strong id="cash">PKR 0</strong></div>
-<div class="card"><small>Total Income</small><strong id="income">PKR 0</strong></div>
-<div class="card"><small>Total Expenses</small><strong id="expense">PKR 0</strong></div>
-<div class="card"><small>Net Balance</small><strong id="balance">PKR 0</strong></div>
+<div class="card"><small>Total Income (PKR)</small><strong id="income">0</strong></div>
+<div class="card"><small>Total Expenses (PKR)</small><strong id="expense">0</strong></div>
+<div class="card"><small>Net Balance (PKR)</small><strong id="balance">0</strong></div>
 <div class="card"><small>Total Customers</small><strong id="customers">0</strong></div>
-<div class="card"><small>Transactions</small><strong id="count">0</strong></div>
 </div>
 
 <h3>Quick Actions</h3>
 <div class="actions">
-<button onclick="showForm('income')">+ Add Income</button>
-<button class="gold" onclick="showForm('expense')">+ Add Expense</button>
-<button onclick="showForm('customer')">+ Add Customer</button>
-<button onclick="showTransactions()">View Ledger</button>
+<button onclick="show('customerForm')">+ Add Customer</button>
+<button onclick="show('transactionForm')">+ Add Transaction</button>
+<button class="gold" onclick="loadData()">Refresh Data</button>
 </div>
 
-<div class="form" id="form" style="display:none">
-<h3 id="formTitle">New Entry</h3>
-<input id="name" placeholder="Customer / Description">
-<input id="amount" type="number" min="1" placeholder="Amount in PKR">
-<select id="type">
+<div id="customerForm" class="form hidden">
+<h3>Add Customer</h3>
+<input id="cname" placeholder="Customer Name">
+<input id="cphone" placeholder="Phone Number">
+<input id="cemail" type="email" placeholder="Email (optional)">
+<input id="passport" placeholder="Passport Number (optional)">
+<input id="address" placeholder="Address (optional)">
+<button class="gold" onclick="addCustomer()">Save Customer</button>
+<button onclick="hide('customerForm')">Cancel</button>
+</div>
+
+<div id="transactionForm" class="form hidden">
+<h3>New Transaction</h3>
+<select id="txType">
 <option value="income">Income</option>
 <option value="expense">Expense</option>
 </select>
-<button class="gold" onclick="saveEntry()">Save Entry</button>
-<button onclick="hideForm()">Cancel</button>
+<input id="description" placeholder="Description">
+<input id="amount" type="number" min="1" placeholder="Amount">
+<select id="currency">
+<option value="PKR">PKR</option>
+<option value="SAR">SAR</option>
+<option value="USD">USD</option>
+</select>
+<input id="category" placeholder="Category (e.g. Ticket, Umrah, Office)">
+<button class="gold" onclick="addTransaction()">Save Transaction</button>
+<button onclick="hide('transactionForm')">Cancel</button>
 </div>
 
-<h3>Recent Transactions</h3>
+<h3>Customers</h3>
 <div class="tablewrap">
 <table>
-<thead>
-<tr><th>Date</th><th>Description</th><th>Type</th><th>Amount</th></tr>
-</thead>
-<tbody id="entries">
-<tr><td colspan="4">No transactions yet</td></tr>
-</tbody>
+<thead><tr><th>Name</th><th>Phone</th><th>Email</th></tr></thead>
+<tbody id="customerRows"><tr><td colspan="3">No customers</td></tr></tbody>
 </table>
 </div>
+
+<h3>Recent Ledger</h3>
+<div class="tablewrap">
+<table>
+<thead><tr><th>Date</th><th>Description</th><th>Type</th><th>Amount</th><th>Currency</th></tr></thead>
+<tbody id="transactionRows"><tr><td colspan="5">No transactions</td></tr></tbody>
+</table>
+</div>
+</div>
 </main>
-<footer>RAHI ELITE SMART LEDGER • Version 1.0</footer>
+
+<footer>RAHI ELITE SMART LEDGER • Supabase Edition</footer>
 
 <script>
-let entries=[];
-let customers=0;
-let current='income';
+const SUPABASE_URL = "https://imnzvupmnjgfbqvmihdj.supabase.co";
+const SUPABASE_KEY = "sb_publishable_S-rNGpfXghQ7TragkiMyrQ_5CZlK5Jx";
 
-function showForm(type){
-current=type;
-document.getElementById('form').style.display='block';
-document.getElementById('formTitle').textContent=
-type==='customer'?'Add Customer':'New '+type;
-document.getElementById('type').value=
-type==='expense'?'expense':'income';
-document.getElementById('type').style.display=
-type==='customer'?'none':'block';
-document.getElementById('amount').style.display=
-type==='customer'?'none':'block';
+const db = window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+
+let customerData = [];
+let transactionData = [];
+
+function show(id){
+document.getElementById(id).classList.remove('hidden');
+}
+function hide(id){
+document.getElementById(id).classList.add('hidden');
+}
+function msg(text){
+document.getElementById('message').textContent=text;
+}
+function escapeHTML(s){
+return String(s??'').replace(/[&<>"']/g,c=>({
+'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+}[c]));
 }
 
-function hideForm(){
-document.getElementById('form').style.display='none';
+async function login(){
+const email=document.getElementById('email').value.trim();
+const password=document.getElementById('password').value;
+const output=document.getElementById('loginMessage');
+if(!email||!password){output.textContent='Enter email and password';return;}
+output.textContent='Signing in...';
+
+const {error}=await db.auth.signInWithPassword({email,password});
+if(error){output.textContent=error.message;return;}
+await checkSession();
 }
 
-function saveEntry(){
-let name=document.getElementById('name').value.trim();
-let amount=Number(document.getElementById('amount').value);
-
-if(!name){
-alert('Enter a name or description');
+async function checkSession(){
+const {data:{user}}=await db.auth.getUser();
+if(!user){
+document.getElementById('loginBox').classList.remove('hidden');
+document.getElementById('app').classList.add('hidden');
 return;
 }
 
-if(current==='customer'){
-customers++;
-document.getElementById('customers').textContent=customers;
-}else{
-if(!amount||amount<=0){
-alert('Enter a valid amount');
+const {data:profile,error}=await db.from('profiles')
+.select('role,full_name').eq('id',user.id).single();
+
+if(error||!profile||profile.role!=='owner'){
+await db.auth.signOut();
+document.getElementById('loginMessage').textContent=
+'Owner profile not found or account is not authorized.';
 return;
 }
-entries.unshift({
-date:new Date().toLocaleDateString(),
-name:name,
-type:document.getElementById('type').value,
-amount:amount
+
+document.getElementById('loginBox').classList.add('hidden');
+document.getElementById('app').classList.remove('hidden');
+msg('Welcome '+profile.full_name);
+await loadData();
+}
+
+async function logout(){
+await db.auth.signOut();
+location.reload();
+}
+
+async function loadData(){
+msg('Loading data...');
+const [c,t]=await Promise.all([
+db.from('customers').select('id,name,phone,email').order('name'),
+db.from('transactions')
+.select('id,type,category,description,amount,currency,transaction_date')
+.order('transaction_date',{ascending:false})
+]);
+
+if(c.error){msg('Customer error: '+c.error.message);return;}
+if(t.error){msg('Transaction error: '+t.error.message);return;}
+
+customerData=c.data||[];
+transactionData=t.data||[];
+render();
+msg('Data synchronized successfully.');
+}
+
+function render(){
+document.getElementById('customers').textContent=customerData.length;
+
+let income=0,expense=0;
+transactionData.forEach(x=>{
+if(x.currency==='PKR'){
+if(x.type==='income')income+=Number(x.amount);
+if(x.type==='expense')expense+=Number(x.amount);
+}
 });
+
+document.getElementById('income').textContent=income.toLocaleString();
+document.getElementById('expense').textContent=expense.toLocaleString();
+document.getElementById('balance').textContent=(income-expense).toLocaleString();
+
+document.getElementById('customerRows').innerHTML=
+customerData.map(c=>`<tr>
+<td>${escapeHTML(c.name)}</td>
+<td>${escapeHTML(c.phone)}</td>
+<td>${escapeHTML(c.email)}</td>
+</tr>`).join('')||'<tr><td colspan="3">No customers</td></tr>';
+
+document.getElementById('transactionRows').innerHTML=
+transactionData.map(t=>`<tr>
+<td>${escapeHTML(t.transaction_date)}</td>
+<td>${escapeHTML(t.description||t.category)}</td>
+<td>${escapeHTML(t.type)}</td>
+<td>${Number(t.amount).toLocaleString()}</td>
+<td>${escapeHTML(t.currency||'PKR')}</td>
+</tr>`).join('')||'<tr><td colspan="5">No transactions</td></tr>';
 }
 
-document.getElementById('name').value='';
-document.getElementById('amount').value='';
-hideForm();
-update();
+async function addCustomer(){
+const name=document.getElementById('cname').value.trim();
+if(!name){alert('Enter customer name');return;}
+
+const record={
+name,
+phone:document.getElementById('cphone').value.trim()||null,
+email:document.getElementById('cemail').value.trim()||null,
+passport:document.getElementById('passport').value.trim()||null,
+address:document.getElementById('address').value.trim()||null
+};
+
+const {error}=await db.from('customers').insert(record);
+if(error){msg('Save error: '+error.message);return;}
+
+['cname','cphone','cemail','passport','address'].forEach(id=>
+document.getElementById(id).value='');
+hide('customerForm');
+await loadData();
 }
 
-function update(){
-let income=entries.filter(x=>x.type==='income')
-.reduce((s,x)=>s+x.amount,0);
+async function addTransaction(){
+const amount=Number(document.getElementById('amount').value);
+const description=document.getElementById('description').value.trim();
+if(!description||!amount||amount<=0){alert('Enter description and valid amount');return;}
 
-let expense=entries.filter(x=>x.type==='expense')
-.reduce((s,x)=>s+x.amount,0);
+const record={
+type:document.getElementById('txType').value,
+category:document.getElementById('category').value.trim()||'General',
+description,
+amount,
+currency:document.getElementById('currency').value,
+transaction_date:new Date().toISOString().slice(0,10)
+};
 
-document.getElementById('income').textContent=
-'PKR '+income.toLocaleString();
+const {error}=await db.from('transactions').insert(record);
+if(error){msg('Save error: '+error.message);return;}
 
-document.getElementById('expense').textContent=
-'PKR '+expense.toLocaleString();
-
-document.getElementById('balance').textContent=
-'PKR '+(income-expense).toLocaleString();
-
-document.getElementById('cash').textContent=
-'PKR '+(income-expense).toLocaleString();
-
-document.getElementById('count').textContent=entries.length;
-
-document.getElementById('entries').innerHTML=
-entries.length?entries.map(x=>
-`<tr>
-<td>${x.date}</td>
-<td>${escapeText(x.name)}</td>
-<td>${x.type}</td>
-<td>PKR ${x.amount.toLocaleString()}</td>
-</tr>`).join(''):
-'<tr><td colspan="4">No transactions yet</td></tr>';
+['description','amount','category'].forEach(id=>
+document.getElementById(id).value='');
+hide('transactionForm');
+await loadData();
 }
 
-function escapeText(s){
-return s.replace(/[&<>"']/g,c=>
-({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+db.auth.onAuthStateChange((event,session)=>{
+if(event==='SIGNED_OUT'){
+document.getElementById('loginBox').classList.remove('hidden');
+document.getElementById('app').classList.add('hidden');
 }
+});
 
-function showTransactions(){
-document.querySelector('.tablewrap')
-.scrollIntoView({behavior:'smooth'});
-}
+checkSession();
 </script>
 </body>
 </html>
