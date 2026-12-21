@@ -1,287 +1,182 @@
-
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RAHI ELITE Smart Ledger</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RAHI ELITE | Ledger</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
-*{box-sizing:border-box}
-body{margin:0;background:#f3f5f9;color:#14243b;font-family:Arial,sans-serif}
-header{background:#10233f;color:white;padding:20px;border-bottom:4px solid #b8862b}
-header h2{margin:0;color:#e4bd68}
-header p{font-size:12px;margin:6px 0}
-main{padding:16px;max-width:950px;margin:auto}
-.card,.form{background:white;padding:16px;border-radius:12px;border:1px solid #e4e7ed;margin:12px 0}
-.cards{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.card small{color:#667085}
-.card strong{display:block;font-size:20px;margin-top:9px;color:#10233f}
-input,select{width:100%;padding:12px;margin:7px 0;border:1px solid #ccd2dc;border-radius:8px;font-size:15px}
-button{border:0;border-radius:8px;padding:12px;background:#10233f;color:white;margin:4px;cursor:pointer}
-.gold{background:#b8862b}
-.actions{display:flex;flex-wrap:wrap;gap:5px;margin:12px 0}
-.tablewrap{overflow-x:auto}
-table{width:100%;border-collapse:collapse;background:white;font-size:13px}
-td,th{padding:11px 7px;border-bottom:1px solid #eee;text-align:left}
-th{background:#10233f;color:white}
-.hidden{display:none}
-#message{padding:10px;color:#10233f;white-space:pre-wrap}
-footer{text-align:center;padding:25px;color:#777;font-size:12px}
+:root{--navy:#10233f;--gold:#b8862b;--cream:#fffdf8;--ink:#172235;--muted:#667085;--line:#e6e8ec;--red:#b42318;--green:#16804a}
+*{box-sizing:border-box}body{margin:0;background:#f4f6f9;color:var(--ink);font:15px Arial,sans-serif}
+header{background:var(--navy);color:white;padding:18px 16px;border-bottom:4px solid var(--gold)}
+header h1{font-size:20px;margin:0 0 5px}header p{margin:0;color:#e8d7b5;font-size:12px}
+main{max-width:1100px;margin:18px auto;padding:0 12px}
+.panel{background:white;border:1px solid var(--line);border-radius:13px;padding:16px;margin-bottom:14px;box-shadow:0 2px 8px #10233f0a}
+h2{font-size:18px;margin:0 0 14px;color:var(--navy)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}
+.stat{background:var(--cream);border:1px solid #eee3cf;border-radius:10px;padding:13px}.stat small{display:block;color:var(--muted);margin-bottom:7px}.stat strong{font-size:20px;color:var(--navy);overflow-wrap:anywhere}
+nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+button,.btn{border:0;border-radius:8px;padding:11px 14px;background:var(--navy);color:white;font-weight:600;cursor:pointer}
+button.gold{background:var(--gold);color:#fff}button.light{background:#eef1f5;color:var(--navy)}button.danger{background:var(--red)}button:disabled{opacity:.5}
+input,select,textarea{width:100%;padding:11px;border:1px solid #cfd5dd;border-radius:8px;background:white;font:inherit;margin:5px 0 11px}
+label{font-size:13px;font-weight:600;color:#344054}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.actions{display:flex;gap:7px;flex-wrap:wrap}.actions button{padding:7px 10px;font-size:12px}
+table{width:100%;border-collapse:collapse;min-width:620px}th,td{text-align:left;padding:10px;border-bottom:1px solid var(--line);font-size:13px}th{background:#f7f8fa;color:var(--navy)}
+.tablewrap{overflow:auto}.muted{color:var(--muted);font-size:13px}.hidden{display:none!important}.msg{padding:10px;border-radius:8px;margin:10px 0;background:#edf7f0;color:#12623a;overflow-wrap:anywhere}.err{background:#fff0ef;color:#9f1c13}
+.topline{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+@media(max-width:520px){header h1{font-size:18px}.panel{padding:13px}button{padding:10px 11px}}
 </style>
 </head>
 <body>
-<header>
-<h2>✈ RAHI ELITE</h2>
-<p>SMART LEDGER & ACCOUNTING SYSTEM</p>
-</header>
-
+<header><h1>RAHI ELITE TRAVEL AGENCY</h1><p>LEDGER & MANAGEMENT • Navy Blue | Gold</p></header>
 <main>
-<div id="loginBox" class="form">
-<h3>Owner Login</h3>
-<input id="email" type="email" placeholder="Owner Email">
-<input id="password" type="password" placeholder="Password">
-<button class="gold" onclick="login()">Login</button>
-<div id="loginMessage"></div>
+<section id="loginPanel" class="panel">
+<h2>Owner Login</h2>
+<label>Email</label><input id="email" type="email" autocomplete="username" placeholder="Owner email">
+<label>Password</label><input id="password" type="password" autocomplete="current-password" placeholder="Password">
+<button class="gold" onclick="login()">Login</button><div id="loginMsg"></div>
+</section>
+<section id="app" class="hidden">
+<div class="topline panel"><div><strong id="welcome">Dashboard</strong><div class="muted">Connected to your Supabase database</div></div><div class="actions"><button class="light" onclick="refreshAll()">Refresh Data</button><button class="danger" onclick="logout()">Logout</button></div></div>
+<nav>
+<button onclick="showTab('dashboard')">Dashboard</button>
+<button onclick="showTab('customers')">Customers</button>
+<button onclick="showTab('transactions')">Transactions</button>
+</nav>
+<section id="dashboardTab" class="panel">
+<h2>Dashboard</h2><div class="grid">
+<div class="stat"><small>Customers</small><strong id="customerCount">0</strong></div>
+<div class="stat"><small>Income (PKR)</small><strong id="incomeTotal">0</strong></div>
+<div class="stat"><small>Expenses (PKR)</small><strong id="expenseTotal">0</strong></div>
+<div class="stat"><small>Balance (PKR)</small><strong id="balanceTotal">0</strong></div>
+</div><p class="muted">Dashboard totals show PKR transactions only. SAR and USD are listed separately in the transactions table.</p>
+</section>
+<section id="customersTab" class="panel hidden">
+<div class="topline"><h2>Customers</h2><button class="gold" onclick="newCustomer()">+ Add Customer</button></div>
+<div id="customerForm" class="hidden">
+<h3 id="customerFormTitle">Add Customer</h3><input type="hidden" id="customerId">
+<div class="row">
+<div><label>Customer Name *</label><input id="cName" required></div>
+<div><label>Phone</label><input id="cPhone"></div>
+<div><label>Email</label><input id="cEmail" type="email"></div>
+<div><label>Passport</label><input id="cPassport"></div>
+</div><label>Address</label><textarea id="cAddress" rows="2"></textarea>
+<div class="actions"><button class="gold" onclick="saveCustomer()">Save Customer</button><button class="light" onclick="cancelCustomer()">Cancel</button></div>
 </div>
-
-<div id="app" class="hidden">
-<div style="display:flex;justify-content:space-between;align-items:center">
-<h3>Business Dashboard</h3>
-<button onclick="logout()">Logout</button>
+<input id="customerSearch" placeholder="Search customers by name, phone, email..." oninput="renderCustomers()">
+<div class="tablewrap"><table><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Actions</th></tr></thead><tbody id="customersBody"></tbody></table></div>
+</section>
+<section id="transactionsTab" class="panel hidden">
+<div class="topline"><h2>Transactions</h2><button class="gold" onclick="newTransaction()">+ Add Transaction</button></div>
+<div id="transactionForm" class="hidden">
+<h3 id="transactionFormTitle">Add Transaction</h3><input type="hidden" id="transactionId">
+<div class="row">
+<div><label>Type *</label><select id="txType"><option value="Income">Income</option><option value="Expense">Expense</option></select></div>
+<div><label>Amount *</label><input id="txAmount" type="number" min="0.01" step="0.01"></div>
+<div><label>Currency</label><select id="txCurrency"><option>PKR</option><option>SAR</option><option>USD</option></select></div>
+<div><label>Category</label><input id="txCategory" placeholder="Ticket, Umrah, Visa, Office..."></div>
 </div>
-<div id="message"></div>
-
-<div class="cards">
-<div class="card"><small>Total Income (PKR)</small><strong id="income">0</strong></div>
-<div class="card"><small>Total Expenses (PKR)</small><strong id="expense">0</strong></div>
-<div class="card"><small>Net Balance (PKR)</small><strong id="balance">0</strong></div>
-<div class="card"><small>Total Customers</small><strong id="customers">0</strong></div>
+<div class="row"><div><label>Description *</label><input id="txDescription"></div><div><label>Date</label><input id="txDate" type="date"></div></div>
+<div class="actions"><button class="gold" onclick="saveTransaction()">Save Transaction</button><button class="light" onclick="cancelTransaction()">Cancel</button></div>
 </div>
-
-<h3>Quick Actions</h3>
-<div class="actions">
-<button onclick="show('customerForm')">+ Add Customer</button>
-<button onclick="show('transactionForm')">+ Add Transaction</button>
-<button class="gold" onclick="loadData()">Refresh Data</button>
-</div>
-
-<div id="customerForm" class="form hidden">
-<h3>Add Customer</h3>
-<input id="cname" placeholder="Customer Name">
-<input id="cphone" placeholder="Phone Number">
-<input id="cemail" type="email" placeholder="Email (optional)">
-<input id="passport" placeholder="Passport Number (optional)">
-<input id="address" placeholder="Address (optional)">
-<button class="gold" onclick="addCustomer()">Save Customer</button>
-<button onclick="hide('customerForm')">Cancel</button>
-</div>
-
-<div id="transactionForm" class="form hidden">
-<h3>New Transaction</h3>
-<select id="txType">
-<option value="income">Income</option>
-<option value="expense">Expense</option>
-</select>
-<input id="description" placeholder="Description">
-<input id="amount" type="number" min="1" placeholder="Amount">
-<select id="currency">
-<option value="PKR">PKR</option>
-<option value="SAR">SAR</option>
-<option value="USD">USD</option>
-</select>
-<input id="category" placeholder="Category (e.g. Ticket, Umrah, Office)">
-<button class="gold" onclick="addTransaction()">Save Transaction</button>
-<button onclick="hide('transactionForm')">Cancel</button>
-</div>
-
-<h3>Customers</h3>
-<div class="tablewrap">
-<table>
-<thead><tr><th>Name</th><th>Phone</th><th>Email</th></tr></thead>
-<tbody id="customerRows"><tr><td colspan="3">No customers</td></tr></tbody>
-</table>
-</div>
-
-<h3>Recent Ledger</h3>
-<div class="tablewrap">
-<table>
-<thead><tr><th>Date</th><th>Description</th><th>Type</th><th>Amount</th><th>Currency</th></tr></thead>
-<tbody id="transactionRows"><tr><td colspan="5">No transactions</td></tr></tbody>
-</table>
-</div>
-</div>
+<input id="transactionSearch" placeholder="Search description or category..." oninput="renderTransactions()">
+<div class="tablewrap"><table><thead><tr><th>Date</th><th>Type</th><th>Description</th><th>Category</th><th>Amount</th><th>Actions</th></tr></thead><tbody id="transactionsBody"></tbody></table></div>
+</section>
+<div id="appMsg"></div>
+</section>
 </main>
-
-<footer>RAHI ELITE SMART LEDGER • Supabase Edition</footer>
-
 <script>
 const SUPABASE_URL = "https://imnzvupmnjgfbqvmihdj.supabase.co";
 const SUPABASE_KEY = "sb_publishable_S-rNGpfXghQ7TragkiMyrQ_5CZlK5Jx";
-
-const db = window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
-
-let customerData = [];
-let transactionData = [];
-
-function show(id){
-document.getElementById(id).classList.remove('hidden');
-}
-function hide(id){
-document.getElementById(id).classList.add('hidden');
-}
-function msg(text){
-document.getElementById('message').textContent=text;
-}
-function escapeHTML(s){
-return String(s??'').replace(/[&<>"']/g,c=>({
-'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
-}[c]));
-}
-
+const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+let customers = [], transactions = [];
+const $ = id => document.getElementById(id);
+function message(text,error=false,where='appMsg'){const el=$(where);el.className=error?'msg err':'msg';el.textContent=text; if(!text)el.className='';}
+function money(n){return Number(n||0).toLocaleString('en-PK',{maximumFractionDigits:2});}
 async function login(){
-const email=document.getElementById('email').value.trim();
-const password=document.getElementById('password').value;
-const output=document.getElementById('loginMessage');
-if(!email||!password){output.textContent='Enter email and password';return;}
-output.textContent='Signing in...';
-
-const {error}=await db.auth.signInWithPassword({email,password});
-if(error){output.textContent=error.message;return;}
-await checkSession();
+ message('Signing in...',false,'loginMsg');
+ const {data,error}=await db.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});
+ if(error){message(error.message,true,'loginMsg');return;}
+ await openApp();
 }
-
-async function checkSession(){
-const {data:{user}}=await db.auth.getUser();
-if(!user){
-document.getElementById('loginBox').classList.remove('hidden');
-document.getElementById('app').classList.add('hidden');
-return;
+async function openApp(){
+ const {data:{user}}=await db.auth.getUser();
+ if(!user){$('loginPanel').classList.remove('hidden');$('app').classList.add('hidden');return;}
+ const {data:profile,error}=await db.from('profiles').select('full_name,role').eq('id',user.id).maybeSingle();
+ if(error||!profile||profile.role!=='owner'){
+  await db.auth.signOut();message('This account is not an Owner account.',true,'loginMsg');return;
+ }
+ $('welcome').textContent=profile.full_name||'RAHI ELITE Dashboard';
+ $('loginPanel').classList.add('hidden');$('app').classList.remove('hidden');
+ await refreshAll();
 }
-
-const {data:profile,error}=await db.from('profiles')
-.select('role,full_name').eq('id',user.id).single();
-
-if(error||!profile||profile.role!=='owner'){
-await db.auth.signOut();
-document.getElementById('loginMessage').textContent=
-'Owner profile not found or account is not authorized.';
-return;
+async function logout(){await db.auth.signOut();$('app').classList.add('hidden');$('loginPanel').classList.remove('hidden');}
+function showTab(tab){['dashboard','customers','transactions'].forEach(t=>$(t+'Tab').classList.toggle('hidden',t!==tab));}
+async function refreshAll(){
+ message('Refreshing data...');
+ const [c,t]=await Promise.all([
+  db.from('customers').select('*').order('created_at',{ascending:false}),
+  db.from('transactions').select('*').order('transaction_date',{ascending:false})
+ ]);
+ if(c.error||t.error){message((c.error||t.error).message,true);return;}
+ customers=c.data||[];transactions=t.data||[];
+ renderCustomers();renderTransactions();updateDashboard();message('Data synchronized successfully');
 }
-
-document.getElementById('loginBox').classList.add('hidden');
-document.getElementById('app').classList.remove('hidden');
-msg('Welcome '+profile.full_name);
-await loadData();
+function updateDashboard(){
+ $('customerCount').textContent=customers.length;
+ const income=transactions.filter(x=>String(x.type).toLowerCase()==='income'&&String(x.currency||'PKR').toUpperCase()==='PKR').reduce((s,x)=>s+Number(x.amount||0),0);
+ const expense=transactions.filter(x=>String(x.type).toLowerCase()==='expense'&&String(x.currency||'PKR').toUpperCase()==='PKR').reduce((s,x)=>s+Number(x.amount||0),0);
+ $('incomeTotal').textContent=money(income);$('expenseTotal').textContent=money(expense);$('balanceTotal').textContent=money(income-expense);
 }
-
-async function logout(){
-await db.auth.signOut();
-location.reload();
+function renderCustomers(){
+ const q=$('customerSearch').value.toLowerCase();
+ const rows=customers.filter(c=>[c.name,c.phone,c.email,c.passport].some(v=>String(v||'').toLowerCase().includes(q)));
+ $('customersBody').innerHTML=rows.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.phone)}</td><td>${esc(c.email)}</td><td><div class="actions"><button onclick="editCustomer('${c.id}')">Edit</button><button class="danger" onclick="deleteCustomer('${c.id}')">Delete</button></div></td></tr>`).join('')||'<tr><td colspan="4">No customers found.</td></tr>';
 }
-
-async function loadData(){
-msg('Loading data...');
-const [c,t]=await Promise.all([
-db.from('customers').select('id,name,phone,email').order('name'),
-db.from('transactions')
-.select('id,type,category,description,amount,currency,transaction_date')
-.order('transaction_date',{ascending:false})
-]);
-
-if(c.error){msg('Customer error: '+c.error.message);return;}
-if(t.error){msg('Transaction error: '+t.error.message);return;}
-
-customerData=c.data||[];
-transactionData=t.data||[];
-render();
-msg('Data synchronized successfully.');
+function newCustomer(){ $('customerId').value='';['cName','cPhone','cEmail','cPassport','cAddress'].forEach(x=>$(x).value='');$('customerFormTitle').textContent='Add Customer';$('customerForm').classList.remove('hidden');}
+function editCustomer(id){const c=customers.find(x=>String(x.id)===String(id));if(!c)return;$('customerId').value=c.id;$('cName').value=c.name||'';$('cPhone').value=c.phone||'';$('cEmail').value=c.email||'';$('cPassport').value=c.passport||'';$('cAddress').value=c.address||'';$('customerFormTitle').textContent='Edit Customer';$('customerForm').classList.remove('hidden');}
+function cancelCustomer(){$('customerForm').classList.add('hidden');}
+async function saveCustomer(){
+ const name=$('cName').value.trim();if(!name){message('Customer name is required.',true);return;}
+ const record={name,phone:$('cPhone').value.trim()||null,email:$('cEmail').value.trim()||null,passport:$('cPassport').value.trim()||null,address:$('cAddress').value.trim()||null};
+ const id=$('customerId').value;
+ const result=id?await db.from('customers').update(record).eq('id',id):await db.from('customers').insert(record);
+ if(result.error){message('Customer save error: '+result.error.message,true);return;}
+ cancelCustomer();await refreshAll();showTab('customers');message(id?'Customer updated.':'Customer added.');
 }
-
-function render(){
-document.getElementById('customers').textContent=customerData.length;
-
-let income=0,expense=0;
-transactionData.forEach(x=>{
-if(x.currency==='PKR'){
-if(x.type==='income')income+=Number(x.amount);
-if(x.type==='expense')expense+=Number(x.amount);
+async function deleteCustomer(id){
+ if(!confirm('Delete this customer?'))return;
+ const {error}=await db.from('customers').delete().eq('id',id);
+ if(error){message('Delete error: '+error.message,true);return;}
+ await refreshAll();message('Customer deleted.');
 }
-});
-
-document.getElementById('income').textContent=income.toLocaleString();
-document.getElementById('expense').textContent=expense.toLocaleString();
-document.getElementById('balance').textContent=(income-expense).toLocaleString();
-
-document.getElementById('customerRows').innerHTML=
-customerData.map(c=>`<tr>
-<td>${escapeHTML(c.name)}</td>
-<td>${escapeHTML(c.phone)}</td>
-<td>${escapeHTML(c.email)}</td>
-</tr>`).join('')||'<tr><td colspan="3">No customers</td></tr>';
-
-document.getElementById('transactionRows').innerHTML=
-transactionData.map(t=>`<tr>
-<td>${escapeHTML(t.transaction_date)}</td>
-<td>${escapeHTML(t.description||t.category)}</td>
-<td>${escapeHTML(t.type)}</td>
-<td>${Number(t.amount).toLocaleString()}</td>
-<td>${escapeHTML(t.currency||'PKR')}</td>
-</tr>`).join('')||'<tr><td colspan="5">No transactions</td></tr>';
+function renderTransactions(){
+ const q=$('transactionSearch').value.toLowerCase();
+ const rows=transactions.filter(t=>[t.description,t.category,t.type,t.currency].some(v=>String(v||'').toLowerCase().includes(q)));
+ $('transactionsBody').innerHTML=rows.map(t=>`<tr><td>${esc(t.transaction_date||'')}</td><td>${esc(t.type)}</td><td>${esc(t.description)}</td><td>${esc(t.category)}</td><td>${money(t.amount)} ${esc(t.currency||'PKR')}</td><td><div class="actions"><button onclick="editTransaction('${t.id}')">Edit</button><button class="danger" onclick="deleteTransaction('${t.id}')">Delete</button></div></td></tr>`).join('')||'<tr><td colspan="6">No transactions found.</td></tr>';
 }
-
-async function addCustomer(){
-const name=document.getElementById('cname').value.trim();
-if(!name){alert('Enter customer name');return;}
-
-const record={
-name,
-phone:document.getElementById('cphone').value.trim()||null,
-email:document.getElementById('cemail').value.trim()||null,
-passport:document.getElementById('passport').value.trim()||null,
-address:document.getElementById('address').value.trim()||null
-};
-
-const {error}=await db.from('customers').insert(record);
-if(error){msg('Save error: '+error.message);return;}
-
-['cname','cphone','cemail','passport','address'].forEach(id=>
-document.getElementById(id).value='');
-hide('customerForm');
-await loadData();
+function newTransaction(){ $('transactionId').value='';$('txType').value='Income';$('txAmount').value='';$('txCurrency').value='PKR';$('txCategory').value='';$('txDescription').value='';$('txDate').value=new Date().toISOString().slice(0,10);$('transactionFormTitle').textContent='Add Transaction';$('transactionForm').classList.remove('hidden');}
+function editTransaction(id){const t=transactions.find(x=>String(x.id)===String(id));if(!t)return;$('transactionId').value=t.id;$('txType').value=String(t.type).toLowerCase()==='expense'?'Expense':'Income';$('txAmount').value=t.amount||'';$('txCurrency').value=t.currency||'PKR';$('txCategory').value=t.category||'';$('txDescription').value=t.description||'';$('txDate').value=t.transaction_date||'';$('transactionFormTitle').textContent='Edit Transaction';$('transactionForm').classList.remove('hidden');}
+function cancelTransaction(){$('transactionForm').classList.add('hidden');}
+async function saveTransaction(){
+ const amount=Number($('txAmount').value),description=$('txDescription').value.trim();
+ if(!description||!Number.isFinite(amount)||amount<=0){message('Enter a description and a valid amount.',true);return;}
+ const record={type:$('txType').value,category:$('txCategory').value.trim()||'General',description,amount,currency:$('txCurrency').value,transaction_date:$('txDate').value||new Date().toISOString().slice(0,10)};
+ const id=$('transactionId').value;
+ const result=id?await db.from('transactions').update(record).eq('id',id):await db.from('transactions').insert(record);
+ if(result.error){message('Transaction save error: '+result.error.message,true);return;}
+ cancelTransaction();await refreshAll();showTab('transactions');message(id?'Transaction updated.':'Transaction saved.');
 }
-
-async function addTransaction(){
-const amount=Number(document.getElementById('amount').value);
-const description=document.getElementById('description').value.trim();
-if(!description||!amount||amount<=0){alert('Enter description and valid amount');return;}
-
-const record={
-type:document.getElementById('txType').value,
-category:document.getElementById('category').value.trim()||'General',
-description,
-amount,
-currency:document.getElementById('currency').value,
-transaction_date:new Date().toISOString().slice(0,10)
-};
-
-const {error}=await db.from('transactions').insert(record);
-if(error){msg('Save error: '+error.message);return;}
-
-['description','amount','category'].forEach(id=>
-document.getElementById(id).value='');
-hide('transactionForm');
-await loadData();
+async function deleteTransaction(id){
+ if(!confirm('Delete this transaction?'))return;
+ const {error}=await db.from('transactions').delete().eq('id',id);
+ if(error){message('Delete error: '+error.message,true);return;}
+ await refreshAll();message('Transaction deleted.');
 }
-
-db.auth.onAuthStateChange((event,session)=>{
-if(event==='SIGNED_OUT'){
-document.getElementById('loginBox').classList.remove('hidden');
-document.getElementById('app').classList.add('hidden');
-}
-});
-
-checkSession();
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+db.auth.onAuthStateChange((_event,session)=>{if(session)openApp();});
+openApp();
 </script>
 </body>
 </html>
