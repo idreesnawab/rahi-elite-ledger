@@ -506,7 +506,8 @@ footer{margin-top:35px;text-align:center;color:#555}
 </body></html>`);
 w.document.close();
 }
-}function renderSuppliers(){
+
+function renderSuppliers(){
 const q=$('supplierSearch').value.toLowerCase();
 const rows=suppliers.filter(s=>[s.name,s.phone,s.email,s.service].some(v=>String(v||'').toLowerCase().includes(q)));
 $('suppliersBody').innerHTML=rows.map(s=>`<tr>
