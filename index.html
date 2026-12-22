@@ -436,9 +436,8 @@ amount,
 paid,
 status,
 currency:$('iCurrency').value,
+service_type:$('iService').value||null,
 issue_date:$('iDate').value||new Date().toISOString().slice(0,10),
-notes:$('iNotes').value.trim()||null
-};
 
 const id=$('invoiceId').value;
 const result=id
