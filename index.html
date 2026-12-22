@@ -109,6 +109,80 @@ d" onclick="saveCustomer()">Save Customer</button><button class="light" onclick=
 <input id="supplierSearch" placeholder="Search supplier by name, phone or service..." oninput="renderSuppliers()">
 <div class="tablewrap"><table><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Service</th><th>Balance</th><th>Actions</th></tr></thead><tbody id="suppliersBody"></tbody></table></div>
 </section>
+
+<section id="invoicesTab" class="panel hidden">
+<div class="topline">
+<h2>Invoices / رسیدیں</h2>
+<button class="gold" onclick="newInvoice()">+ Create Invoice</button>
+</div>
+
+<div id="invoiceForm" class="hidden">
+<h3 id="invoiceFormTitle">Create Invoice</h3>
+<input type="hidden" id="invoiceId">
+
+<div class="row">
+<div>
+<label>Invoice Number</label>
+<input id="iNumber" placeholder="Auto Generate">
+</div>
+<div>
+<label>Customer *</label>
+<select id="iCustomer"></select>
+</div>
+<div>
+<label>Booking</label>
+<select id="iBooking"></select>
+</div>
+<div>
+<label>Amount *</label>
+<input id="iAmount" type="number" step="0.01">
+</div>
+<div>
+<label>Paid</label>
+<input id="iPaid" type="number" step="0.01">
+</div>
+<div>
+<label>Currency</label>
+<select id="iCurrency">
+<option value="PKR">PKR</option>
+<option value="SAR">SAR</option>
+<option value="USD">USD</option>
+</select>
+</div>
+<div>
+<label>Issue Date</label>
+<input id="iDate" type="date">
+</div>
+</div>
+
+<label>Notes</label>
+<textarea id="iNotes" rows="2"></textarea>
+
+<div class="actions">
+<button class="gold" onclick="saveInvoice()">Save Invoice</button>
+<button class="light" onclick="cancelInvoice()">Cancel</button>
+</div>
+</div>
+
+<input id="invoiceSearch" placeholder="Search invoice..." oninput="renderInvoices()">
+
+<div class="tablewrap">
+<table>
+<thead>
+<tr>
+<th>Invoice No</th>
+<th>Customer</th>
+<th>Amount</th>
+<th>Paid</th>
+<th>Balance</th>
+<th>Currency</th>
+<th>Actions</th>
+</tr>
+</thead>
+<tbody id="invoicesBody"></tbody>
+</table>
+</div>
+</section>
 <div id="appMsg"></div>
 </section>
 </main>
@@ -116,7 +190,7 @@ d" onclick="saveCustomer()">Save Customer</button><button class="light" onclick=
 const SUPABASE_URL='https://imnzvupmnjgfbqvmihdj.supabase.co';
 const SUPABASE_KEY='sb_publishable_S-rNGpfXghQ7TragkiMyrQ_5CZlK5Jx';
 const db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
-let customers=[],transactions=[],bookings=[],suppliers=[];
+let customers=[],transactions=[],bookings=[],suppliers=[],invoices=[];
 const $=id=>document.getElementById(id);
 const money=n=>Number(n||0).toLocaleString('en-PK',{maximumFractionDigits:2});
 function message(t,error=false){$('appMsg').className=error?'msg err':'msg';$('appMsg').textContent=t;}
@@ -124,15 +198,48 @@ function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 async function login(){const email=$('email').value.trim(),password=$('password').value;const {data,error}=await db.auth.signInWithPassword({email,password});if(error){$('loginMsg').className='msg err';$('loginMsg').textContent=error.message;return;}openApp();}
 async function logout(){await db.auth.signOut();$('app').classList.add('hidden');$('loginPanel').classList.remove('hidden');}
 async function openApp(){const {data:{session}}=await db.auth.getSession();if(!session)return;$('loginPanel').classList.add('hidden');$('app').classList.remove('hidden');$('welcome').textContent='RAHI ELITE Dashboard';await refreshAll();}
-function showTab(tab){['dashboard','customers','transactions','bookings','suppliers'].forEach(x=>$(x+'Tab').classList.toggle('hidden',x!==tab));}
-async function refreshAll(){message('Loading data...');const results=await Promise.all([db.from('customers').select('*').order('created_at',{ascending:false}),db.from('transactions').select('*').order('created_at',{ascending:false}),db.from('bookings').select('*').order('created_at',{ascending:false}),db.from('suppliers').select('*').order('created_at',{ascending:false})]);
-if(results.some(r=>r.error)){message(results.find(r=>r.error).error.message,true);return;}
-[customers,transactions,bookings,suppliers]=results.map(r=>r.data||[]);
-$('customerCount').textContent=customers.length;$('supplierCount').textContent=suppliers.length;
+
+function showTab(tab){
+['dashboard','customers','transactions','bookings','suppliers','invoices'].forEach(x=>$(x+'Tab').classList.toggle('hidden',x!==tab));
+}
+
+async function refreshAll(){
+message('Loading data...');
+
+const results=await Promise.all([
+db.from('customers').select('*').order('created_at',{ascending:false}),
+db.from('transactions').select('*').order('created_at',{ascending:false}),
+db.from('bookings').select('*').order('created_at',{ascending:false}),
+db.from('suppliers').select('*').order('created_at',{ascending:false}),
+db.from('invoices').select('*').order('created_at',{ascending:false})
+]);
+
+if(results.some(r=>r.error)){
+message(results.find(r=>r.error).error.message,true);
+return;
+}
+
+[customers,transactions,bookings,suppliers,invoices]=results.map(r=>r.data||[]);
+
+$('customerCount').textContent=customers.length;
+$('supplierCount').textContent=suppliers.length;
+
 const income=transactions.filter(t=>t.type.toLowerCase()==='income'&&(t.currency||'PKR')==='PKR').reduce((a,t)=>a+Number(t.amount||0),0);
+
 const expense=transactions.filter(t=>t.type.toLowerCase()==='expense'&&(t.currency||'PKR')==='PKR').reduce((a,t)=>a+Number(t.amount||0),0);
-$('incomeTotal').textContent=money(income);$('expenseTotal').textContent=money(expense);$('balanceTotal').textContent=money(income-expense);
-renderCustomers();renderTransactions();renderBookings();renderSuppliers();message('Data synchronized successfully.');}
+
+$('incomeTotal').textContent=money(income);
+$('expenseTotal').textContent=money(expense);
+$('balanceTotal').textContent=money(income-expense);
+
+renderCustomers();
+renderTransactions();
+renderBookings();
+renderSuppliers();
+renderInvoices();
+
+message('Data synchronized successfully.');
+}
 function renderCustomers(){const q=$('customerSearch').value.toLowerCase();const rows=customers.filter(c=>[c.name,c.phone,c.email,c.passport].some(v=>String(v||'').toLowerCase().includes(q)));
 $('customersBody').innerHTML=rows.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.phone)}</td><td>${esc(c.email)}</td><td><div class="actions"><button onclick="editCustomer('${c.id}')">Edit</button><button class="danger" onclick="deleteCustomer('${c.id}')">Delete</button></div></td></tr>`).join('')||'<tr><td colspan="4">No customers found.</td></tr>';}
 function newCustomer(){$('customerId').value='';['cName','cPhone','cEmail','cPassport','cAddress'].forEach(x=>$(x).value='');$('customerFormTitle').textContent='Add Customer';$('customerForm').classList.remove('hidden');}
@@ -229,6 +336,176 @@ if(!confirm('Delete this booking?'))return;
 const {error}=await db.from('bookings').delete().eq('id',id);
 if(error){message('Delete error: '+error.message,true);return;}
 await refreshAll();message('Booking deleted.');
+
+function fillInvoiceOptions(customerId='',bookingId=''){
+$('iCustomer').innerHTML='<option value="">Select Customer</option>'+customers.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+$('iCustomer').value=customerId;
+
+$('iBooking').innerHTML='<option value="">No Booking</option>'+bookings.map(b=>`<option value="${esc(b.id)}">${esc(b.destination||'Booking')} - ${esc(b.booking_type||'')}</option>`).join('');
+$('iBooking').value=bookingId;
+}
+
+function renderInvoices(){
+const q=$('invoiceSearch').value.toLowerCase();
+const rows=invoices.filter(i=>{
+const c=customers.find(x=>String(x.id)===String(i.customer_id));
+return [i.invoice_no,c?.name,i.status,i.currency].some(v=>String(v||'').toLowerCase().includes(q));
+});
+
+$('invoicesBody').innerHTML=rows.map(i=>{
+const c=customers.find(x=>String(x.id)===String(i.customer_id));
+const balance=Number(i.amount||0)-Number(i.paid||0);
+return `<tr>
+<td>${esc(i.invoice_no)}</td>
+<td>${esc(c?.name||'Unknown')}</td>
+<td>${money(i.amount)}</td>
+<td>${money(i.paid)}</td>
+<td>${money(balance)}</td>
+<td>${esc(i.currency||'PKR')}</td>
+<td><div class="actions">
+<button onclick="editInvoice('${i.id}')">Edit</button>
+<button onclick="printInvoice('${i.id}')">Print</button>
+<button class="danger" onclick="deleteInvoice('${i.id}')">Delete</button>
+</div></td></tr>`;
+}).join('')||'<tr><td colspan="7">No invoices found.</td></tr>';
+}
+
+function newInvoice(){
+$('invoiceId').value='';
+$('iNumber').value='RE-'+Date.now();
+fillInvoiceOptions();
+['iAmount','iPaid','iNotes'].forEach(x=>$(x).value='');
+$('iCurrency').value='PKR';
+$('iDate').value=new Date().toISOString().slice(0,10);
+$('invoiceFormTitle').textContent='Create Invoice';
+$('invoiceForm').classList.remove('hidden');
+}
+
+function editInvoice(id){
+const i=invoices.find(x=>String(x.id)===String(id));
+if(!i)return;
+
+$('invoiceId').value=i.id;
+$('iNumber').value=i.invoice_no||'';
+fillInvoiceOptions(i.customer_id,i.booking_id||'');
+$('iAmount').value=i.amount||0;
+$('iPaid').value=i.paid||0;
+$('iCurrency').value=i.currency||'PKR';
+$('iDate').value=i.issue_date||'';
+$('iNotes').value=i.notes||'';
+$('invoiceFormTitle').textContent='Edit Invoice';
+$('invoiceForm').classList.remove('hidden');
+}
+
+function cancelInvoice(){
+$('invoiceForm').classList.add('hidden');
+}
+
+async function saveInvoice(){
+const invoice_no=$('iNumber').value.trim()||'RE-'+Date.now();
+const customer_id=$('iCustomer').value;
+const booking_id=$('iBooking').value||null;
+const amount=Number($('iAmount').value);
+const paid=Number($('iPaid').value||0);
+
+if(!customer_id||amount<=0||paid<0||paid>amount){
+message('Select customer and enter valid amount and paid amount.',true);
+return;
+}
+
+const status=paid>=amount?'Paid':paid>0?'Partial':'Pending';
+
+const record={
+invoice_no,
+customer_id,
+booking_id,
+amount,
+paid,
+status,
+currency:$('iCurrency').value,
+issue_date:$('iDate').value||new Date().toISOString().slice(0,10),
+notes:$('iNotes').value.trim()||null
+};
+
+const id=$('invoiceId').value;
+const result=id
+?await db.from('invoices').update(record).eq('id',id)
+:await db.from('invoices').insert(record);
+
+if(result.error){
+message('Invoice save error: '+result.error.message,true);
+return;
+}
+
+cancelInvoice();
+await refreshAll();
+showTab('invoices');
+message(id?'Invoice updated.':'Invoice saved successfully.');
+}
+
+async function deleteInvoice(id){
+if(!confirm('Delete this invoice?'))return;
+const {error}=await db.from('invoices').delete().eq('id',id);
+if(error){
+message('Delete error: '+error.message,true);
+return;
+}
+await refreshAll();
+message('Invoice deleted.');
+}
+
+function printInvoice(id){
+const i=invoices.find(x=>String(x.id)===String(id));
+if(!i)return;
+
+const c=customers.find(x=>String(x.id)===String(i.customer_id));
+const b=bookings.find(x=>String(x.id)===String(i.booking_id));
+const balance=Number(i.amount||0)-Number(i.paid||0);
+const currency=i.currency||'PKR';
+
+const w=window.open('','_blank');
+if(!w){
+message('Please allow pop-ups to print invoice.',true);
+return;
+}
+
+w.document.write(`<!doctype html>
+<html><head><meta charset="utf-8">
+<title>RAHI ELITE Invoice</title>
+<style>
+body{font-family:Arial,sans-serif;padding:30px;color:#10233f}
+header{text-align:center;border-bottom:3px solid #b8862b;padding-bottom:15px}
+h1{margin:0;color:#10233f}
+.gold{color:#b8862b}
+table{width:100%;border-collapse:collapse;margin-top:25px}
+td,th{border:1px solid #ddd;padding:12px;text-align:left}
+th{background:#10233f;color:white}
+.total{font-weight:bold;font-size:18px}
+footer{margin-top:35px;text-align:center;color:#555}
+</style></head><body>
+<header>
+<h1>RAHI ELITE TRAVEL AGENCY</h1>
+<p>03036520008 | 03496520004</p>
+<p>2nd Floor, Makkah Tower, Main Bazar, Timergara, Lower Dir</p>
+<h2 class="gold">INVOICE / RECEIPT</h2>
+</header>
+<p><b>Invoice No:</b> ${esc(i.invoice_no)}</p>
+<p><b>Date:</b> ${esc(i.issue_date)}</p>
+<p><b>Customer:</b> ${esc(c?.name||'Unknown')}</p>
+<p><b>Booking:</b> ${esc(b?.destination||'N/A')}</p>
+<table>
+<tr><th>Description</th><th>Amount</th></tr>
+<tr><td>Total Amount</td><td>${currency} ${money(i.amount)}</td></tr>
+<tr><td>Paid Amount</td><td>${currency} ${money(i.paid)}</td></tr>
+<tr class="total"><td>Remaining Balance</td><td>${currency} ${money(balance)}</td></tr>
+</table>
+<p><b>Status:</b> ${esc(i.status)}</p>
+<p><b>Notes:</b> ${esc(i.notes||'')}</p>
+<footer>Thank you for choosing RAHI ELITE TRAVEL AGENCY</footer>
+<script>window.onload=function(){window.print();};<\/script>
+</body></html>`);
+w.document.close();
+}
 }function renderSuppliers(){
 const q=$('supplierSearch').value.toLowerCase();
 const rows=suppliers.filter(s=>[s.name,s.phone,s.email,s.service].some(v=>String(v||'').toLowerCase().includes(q)));
