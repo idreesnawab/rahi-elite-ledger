@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>RAHI ELITE | Ledger</title>
+<title>RAHI ELITE | Ledger V4</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 :root{--navy:#10233f;--gold:#b8862b;--cream:#fffdf8;--ink:#172235;--muted:#667085;--line:#e6e8ec;--red:#b42318;--green:#16804a}
@@ -29,7 +29,7 @@ table{width:100%;border-collapse:collapse;min-width:620px}th,td{text-align:left;
 </style>
 </head>
 <body>
-<header><h1>RAHI ELITE TRAVEL AGENCY</h1><p>LEDGER & MANAGEMENT • Navy Blue | Gold</p></header>
+<header><h1>RAHI ELITE TRAVEL AGENCY</h1><p>LEDGER & MANAGEMENT • Navy Blue | Gold • V4</p></header>
 <main>
 <section id="loginPanel" class="panel">
 <h2>Owner Login</h2>
@@ -44,10 +44,12 @@ table{width:100%;border-collapse:collapse;min-width:620px}th,td{text-align:left;
 <button onclick="showTab('customers')">Customers</button>
 <button onclick="showTab('transactions')">Transactions</button>
 <button onclick="showTab('bookings')">Bookings</button>
+<button onclick="showTab('suppliers')">Suppliers</button>
 </nav>
 <section id="dashboardTab" class="panel">
 <h2>Dashboard</h2><div class="grid">
 <div class="stat"><small>Customers</small><strong id="customerCount">0</strong></div>
+<div class="stat"><small>Suppliers</small><strong id="supplierCount">0</strong></div>
 <div class="stat"><small>Income (PKR)</small><strong id="incomeTotal">0</strong></div>
 <div class="stat"><small>Expenses (PKR)</small><strong id="expenseTotal">0</strong></div>
 <div class="stat"><small>Balance (PKR)</small><strong id="balanceTotal">0</strong></div>
@@ -55,216 +57,248 @@ table{width:100%;border-collapse:collapse;min-width:620px}th,td{text-align:left;
 </section>
 <section id="customersTab" class="panel hidden">
 <div class="topline"><h2>Customers</h2><button class="gold" onclick="newCustomer()">+ Add Customer</button></div>
-<div id="customerForm" class="hidden">
-<h3 id="customerFormTitle">Add Customer</h3><input type="hidden" id="customerId">
+<div id="customerForm" class="hidden"><h3 id="customerFormTitle">Add Customer</h3><input type="hidden" id="customerId">
 <div class="row">
-<div><label>Customer Name *</label><input id="cName" required></div>
-<div><label>Phone</label><input id="cPhone"></div>
-<div><label>Email</label><input id="cEmail" type="email"></div>
-<div><label>Passport</label><input id="cPassport"></div>
+<div><label>Customer Name *</label><input id="cName" required></div><div><label>Phone</label><input id="cPhone"></div>
+<div><label>Email</label><input id="cEmail" type="email"></div><div><label>Passport</label><input id="cPassport"></div>
 </div><label>Address</label><textarea id="cAddress" rows="2"></textarea>
-<div class="actions"><button class="gold" onclick="saveCustomer()">Save Customer</button><button class="light" onclick="cancelCustomer()">Cancel</button></div>
-</div>
+<div class="actions"><button class=
+d" onclick="saveCustomer()">Save Customer</button><button class="light" onclick="cancelCustomer()">Cancel</button></div></div>
 <input id="customerSearch" placeholder="Search customers by name, phone, email..." oninput="renderCustomers()">
 <div class="tablewrap"><table><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Actions</th></tr></thead><tbody id="customersBody"></tbody></table></div>
 </section>
 <section id="transactionsTab" class="panel hidden">
 <div class="topline"><h2>Transactions</h2><button class="gold" onclick="newTransaction()">+ Add Transaction</button></div>
-<div id="transactionForm" class="hidden">
-<h3 id="transactionFormTitle">Add Transaction</h3><input type="hidden" id="transactionId">
+<div id="transactionForm" class="hidden"><h3 id="transactionFormTitle">Add Transaction</h3><input type="hidden" id="transactionId">
 <div class="row">
 <div><label>Type *</label><select id="txType"><option value="Income">Income</option><option value="Expense">Expense</option></select></div>
 <div><label>Amount *</label><input id="txAmount" type="number" min="0.01" step="0.01"></div>
 <div><label>Currency</label><select id="txCurrency"><option>PKR</option><option>SAR</option><option>USD</option></select></div>
-<div><label>Category</label><input id="txCategory" placeholder="Ticket, Umrah, Visa, Office..."></div>
-</div>
+<div><label>Category</label><input id="txCategory" placeholder="Ticket, Umrah, Visa, Office..."></div></div>
 <div class="row"><div><label>Description *</label><input id="txDescription"></div><div><label>Date</label><input id="txDate" type="date"></div></div>
-<div class="actions"><button class="gold" onclick="saveTransaction()">Save Transaction</button><button class="light" onclick="cancelTransaction()">Cancel</button></div>
-</div>
+<div class="actions"><button class="gold" onclick="saveTransaction()">Save Transaction</button><button class="light" onclick="cancelTransaction()">Cancel</button></div></div>
 <input id="transactionSearch" placeholder="Search description or category..." oninput="renderTransactions()">
 <div class="tablewrap"><table><thead><tr><th>Date</th><th>Type</th><th>Description</th><th>Category</th><th>Amount</th><th>Actions</th></tr></thead><tbody id="transactionsBody"></tbody></table></div>
 </section>
-
 <section id="bookingsTab" class="panel hidden">
 <div class="topline"><h2>Bookings / بکنگز</h2><button class="gold" onclick="newBooking()">+ Add Booking</button></div>
-<div id="bookingForm" class="hidden">
-<h3 id="bookingFormTitle">Add Booking</h3><input type="hidden" id="bookingId">
+<div id="bookingForm" class="hidden"><h3 id="bookingFormTitle">Add Booking</h3><input type="hidden" id="bookingId">
 <div class="row">
 <div><label>Customer *</label><select id="bCustomer"></select></div>
 <div><label>Booking Type *</label><select id="bType"><option>Umrah</option><option>Air Ticket</option><option>Visa</option><option>Hotel</option><option>Transport</option><option>Tour</option><option>Other</option></select></div>
 <div><label>Destination *</label><input id="bDestination" placeholder="Makkah, Madinah, Dubai..."></div>
-<div><label>Status</label><select id="bStatus"><option>Pending</option><option>Confirmed</option><option>Completed</option><option>Cancelled</option></select></div>
-</div>
-<div class="row">
-<div><label>Travel Date</label><input id="bTravelDate" type="date"></div>
-<div><label>Return Date</label><input id="bReturnDate" type="date"></div>
-<div><label>Total Amount</label><input id="bTotal" type="number" min="0" step="0.01"></div>
-<div><label>Paid Amount</label><input id="bPaid" type="number" min="0" step="0.01"></div>
-</div>
+<div><label>Status</label><select id="bStatus"><option>Pending</option><option>Confirmed</option><option>Completed</option><option>Cancelled</option></select></div></div>
+<div class="row"><div><label>Travel Date</label><input id="bTravelDate" type="date"></div><div><label>Return Date</label><input id="bReturnDate" type="date"></div><div><label>Total Amount</label><input id="bTotal" type="number" min="0" step="0.01"></div><div><label>Paid Amount</label><input id="bPaid" type="number" min="0" step="0.01"></div></div>
 <label>Notes</label><textarea id="bNotes" rows="2"></textarea>
-<div class="actions"><button class="gold" onclick="saveBooking()">Save Booking</button><button class="light" onclick="cancelBooking()">Cancel</button></div>
-</div>
+<div class="actions"><button class="gold" onclick="saveBooking()">Save Booking</button><button class="light" onclick="cancelBooking()">Cancel</button></div></div>
 <input id="bookingSearch" placeholder="Search by customer, booking type, destination..." oninput="renderBookings()">
 <div class="tablewrap"><table><thead><tr><th>Customer</th><th>Type</th><th>Destination</th><th>Travel Date</th><th>Total</th><th>Paid</th><th>Balance</th><th>Status</th><th>Actions</th></tr></thead><tbody id="bookingsBody"></tbody></table></div>
 </section>
-
+<section id="suppliersTab" class="panel hidden">
+<div class="topline"><h2>Suppliers / سپلائرز</h2><button class="gold" onclick="newSupplier()">+ Add Supplier</button></div>
+<div id="supplierForm" class="hidden"><h3 id="supplierFormTitle">Add Supplier</h3><input type="hidden" id="supplierId">
+<div class="row">
+<div><label>Supplier Name *</label><input id="sName"></div>
+<div><label>Phone</label><input id="sPhone"></div>
+<div><label>Email</label><input id="sEmail" type="email"></div>
+<div><label>Service</label><input id="sService" placeholder="Airline, Hotel, Transport..."></div>
+<div><label>Balance</label><input id="sBalance" type="number" step="0.01"></div>
+</div><label>Notes</label><textarea id="sNotes" rows="2"></textarea>
+<div class="actions"><button class="gold" onclick="saveSupplier()">Save Supplier</button><button class="light" onclick="cancelSupplier()">Cancel</button></div></div>
+<input id="supplierSearch" placeholder="Search supplier by name, phone or service..." oninput="renderSuppliers()">
+<div class="tablewrap"><table><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Service</th><th>Balance</th><th>Actions</th></tr></thead><tbody id="suppliersBody"></tbody></table></div>
+</section>
 <div id="appMsg"></div>
 </section>
 </main>
 <script>
-const SUPABASE_URL = "https://imnzvupmnjgfbqvmihdj.supabase.co";
-const SUPABASE_KEY = "sb_publishable_S-rNGpfXghQ7TragkiMyrQ_5CZlK5Jx";
-const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-let customers = [], transactions = [], bookings = [];
-const $ = id => document.getElementById(id);
-function message(text,error=false,where='appMsg'){const el=$(where);el.className=error?'msg err':'msg';el.textContent=text; if(!text)el.className='';}
-function money(n){return Number(n||0).toLocaleString('en-PK',{maximumFractionDigits:2});}
-async function login(){
- message('Signing in...',false,'loginMsg');
- const {data,error}=await db.auth.signInWithPassword({email:$('email').value.trim(),password:$('password').value});
- if(error){message(error.message,true,'loginMsg');return;}
- await openApp();
-}
-async function openApp(){
- const {data:{user}}=await db.auth.getUser();
- if(!user){$('loginPanel').classList.remove('hidden');$('app').classList.add('hidden');return;}
- const {data:profile,error}=await db.from('profiles').select('full_name,role').eq('id',user.id).maybeSingle();
- if(error||!profile||profile.role!=='owner'){
-  await db.auth.signOut();message('This account is not an Owner account.',true,'loginMsg');return;
- }
- $('welcome').textContent=profile.full_name||'RAHI ELITE Dashboard';
- $('loginPanel').classList.add('hidden');$('app').classList.remove('hidden');
- await refreshAll();
-}
+const SUPABASE_URL='https://imnzvupmnjgfbqvmihdj.supabase.co';
+const SUPABASE_KEY='sb_publishable_S-rNGpfXghQ7TragkiMyrQ_5CZlK5Jx';
+const db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+let customers=[],transactions=[],bookings=[],suppliers=[];
+const $=id=>document.getElementById(id);
+const money=n=>Number(n||0).toLocaleString('en-PK',{maximumFractionDigits:2});
+function message(t,error=false){$('appMsg').className=error?'msg err':'msg';$('appMsg').textContent=t;}
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+async function login(){const email=$('email').value.trim(),password=$('password').value;const {data,error}=await db.auth.signInWithPassword({email,password});if(error){$('loginMsg').className='msg err';$('loginMsg').textContent=error.message;return;}openApp();}
 async function logout(){await db.auth.signOut();$('app').classList.add('hidden');$('loginPanel').classList.remove('hidden');}
-function showTab(tab){['dashboard','customers','transactions','bookings'].forEach(t=>$(t+'Tab').classList.toggle('hidden',t!==tab));}
-async function refreshAll(){
- message('Refreshing data...');
- const [c,t,b]=await Promise.all([
-  db.from('customers').select('*').order('created_at',{ascending:false}),
-  db.from('transactions').select('*').order('transaction_date',{ascending:false}),
-  db.from('bookings').select('*').order('created_at',{ascending:false})
- ]);
- if(c.error||t.error||b.error){message((c.error||t.error||b.error).message,true);return;}
- customers=c.data||[];transactions=t.data||[];bookings=b.data||[];
- renderCustomers();renderTransactions();renderBookings();updateDashboard();message('Data synchronized successfully');
-}
-function updateDashboard(){
- $('customerCount').textContent=customers.length;
- const income=transactions.filter(x=>String(x.type).toLowerCase()==='income'&&String(x.currency||'PKR').toUpperCase()==='PKR').reduce((s,x)=>s+Number(x.amount||0),0);
- const expense=transactions.filter(x=>String(x.type).toLowerCase()==='expense'&&String(x.currency||'PKR').toUpperCase()==='PKR').reduce((s,x)=>s+Number(x.amount||0),0);
- $('incomeTotal').textContent=money(income);$('expenseTotal').textContent=money(expense);$('balanceTotal').textContent=money(income-expense);
-}
-function renderCustomers(){
- const q=$('customerSearch').value.toLowerCase();
- const rows=customers.filter(c=>[c.name,c.phone,c.email,c.passport].some(v=>String(v||'').toLowerCase().includes(q)));
- $('customersBody').innerHTML=rows.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.phone)}</td><td>${esc(c.email)}</td><td><div class="actions"><button onclick="editCustomer('${c.id}')">Edit</button><button class="danger" onclick="deleteCustomer('${c.id}')">Delete</button></div></td></tr>`).join('')||'<tr><td colspan="4">No customers found.</td></tr>';
-}
-function newCustomer(){ $('customerId').value='';['cName','cPhone','cEmail','cPassport','cAddress'].forEach(x=>$(x).value='');$('customerFormTitle').textContent='Add Customer';$('customerForm').classList.remove('hidden');}
+async function openApp(){const {data:{session}}=await db.auth.getSession();if(!session)return;$('loginPanel').classList.add('hidden');$('app').classList.remove('hidden');$('welcome').textContent='RAHI ELITE Dashboard';await refreshAll();}
+function showTab(tab){['dashboard','customers','transactions','bookings','suppliers'].forEach(x=>$(x+'Tab').classList.toggle('hidden',x!==tab));}
+async function refreshAll(){message('Loading data...');const results=await Promise.all([db.from('customers').select('*').order('created_at',{ascending:false}),db.from('transactions').select('*').order('created_at',{ascending:false}),db.from('bookings').select('*').order('created_at',{ascending:false}),db.from('suppliers').select('*').order('created_at',{ascending:false})]);
+if(results.some(r=>r.error)){message(results.find(r=>r.error).error.message,true);return;}
+[customers,transactions,bookings,suppliers]=results.map(r=>r.data||[]);
+$('customerCount').textContent=customers.length;$('supplierCount').textContent=suppliers.length;
+const income=transactions.filter(t=>t.type.toLowerCase()==='income'&&(t.currency||'PKR')==='PKR').reduce((a,t)=>a+Number(t.amount||0),0);
+const expense=transactions.filter(t=>t.type.toLowerCase()==='expense'&&(t.currency||'PKR')==='PKR').reduce((a,t)=>a+Number(t.amount||0),0);
+$('incomeTotal').textContent=money(income);$('expenseTotal').textContent=money(expense);$('balanceTotal').textContent=money(income-expense);
+renderCustomers();renderTransactions();renderBookings();renderSuppliers();message('Data synchronized successfully.');}
+function renderCustomers(){const q=$('customerSearch').value.toLowerCase();const rows=customers.filter(c=>[c.name,c.phone,c.email,c.passport].some(v=>String(v||'').toLowerCase().includes(q)));
+$('customersBody').innerHTML=rows.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.phone)}</td><td>${esc(c.email)}</td><td><div class="actions"><button onclick="editCustomer('${c.id}')">Edit</button><button class="danger" onclick="deleteCustomer('${c.id}')">Delete</button></div></td></tr>`).join('')||'<tr><td colspan="4">No customers found.</td></tr>';}
+function newCustomer(){$('customerId').value='';['cName','cPhone','cEmail','cPassport','cAddress'].forEach(x=>$(x).value='');$('customerFormTitle').textContent='Add Customer';$('customerForm').classList.remove('hidden');}
 function editCustomer(id){const c=customers.find(x=>String(x.id)===String(id));if(!c)return;$('customerId').value=c.id;$('cName').value=c.name||'';$('cPhone').value=c.phone||'';$('cEmail').value=c.email||'';$('cPassport').value=c.passport||'';$('cAddress').value=c.address||'';$('customerFormTitle').textContent='Edit Customer';$('customerForm').classList.remove('hidden');}
 function cancelCustomer(){$('customerForm').classList.add('hidden');}
-async function saveCustomer(){
- const name=$('cName').value.trim();if(!name){message('Customer name is required.',true);return;}
- const record={name,phone:$('cPhone').value.trim()||null,email:$('cEmail').value.trim()||null,passport:$('cPassport').value.trim()||null,address:$('cAddress').value.trim()||null};
- const id=$('customerId').value;
- const result=id?await db.from('customers').update(record).eq('id',id):await db.from('customers').insert(record);
- if(result.error){message('Customer save error: '+result.error.message,true);return;}
- cancelCustomer();await refreshAll();showTab('customers');message(id?'Customer updated.':'Customer added.');
-}
-async function deleteCustomer(id){
- if(!confirm('Delete this customer?'))return;
- const {error}=await db.from('customers').delete().eq('id',id);
- if(error){message('Delete error: '+error.message,true);return;}
- await refreshAll();message('Customer deleted.');
-}
+async function saveCustomer(){const name=$('cName').value.trim();if(!name){message('Customer name is required.',true);return;}
+const record={name,phone:$('cPhone').value.trim()||null,email:$('cEmail').value.trim()||null,passport:$('cPassport').value.trim()||null,address:$('cAddress').value.trim()||null};
+const id=$('customerId').value;const result=id?await db.from('customers').update(record).eq('id',id):await db.from('customers').insert(record);
+if(result.error){message('Customer save error: '+result.error.message,true);return;}cancelCustomer();await refreshAll();showTab('customers');message(id?'Customer updated.':'Customer added.');}
+async function deleteCustomer(id){if(!confirm('Delete this customer?'))return;const {error}=await db.from('customers').delete().eq('id',id);if(error){message('Delete error: '+error.message,true);return;}await refreshAll();message('Customer deleted.');}
 function renderTransactions(){
- const q=$('transactionSearch').value.toLowerCase();
- const rows=transactions.filter(t=>[t.description,t.category,t.type,t.currency].some(v=>String(v||'').toLowerCase().includes(q)));
- $('transactionsBody').innerHTML=rows.map(t=>`<tr><td>${esc(t.transaction_date||'')}</td><td>${esc(t.type)}</td><td>${esc(t.description)}</td><td>${esc(t.category)}</td><td>${money(t.amount)} ${esc(t.currency||'PKR')}</td><td><div class="actions"><button onclick="editTransaction('${t.id}')">Edit</button><button class="danger" onclick="deleteTransaction('${t.id}')">Delete</button></div></td></tr>`).join('')||'<tr><td colspan="6">No transactions found.</td></tr>';
+const q=$('transactionSearch').value.toLowerCase();
+const rows=transactions.filter(t=>[t.type,t.description,t.category,t.currency].some(v=>String(v||'').toLowerCase().includes(q)));
+$('transactionsBody').innerHTML=rows.map(t=>`<tr><td>${esc(t.transaction_date)}</td><td>${esc(t.type)}</td><td>${esc(t.description)}</td><td>${esc(t.category)}</td><td>${esc(t.currency||'PKR')} ${money(t.amount)}</td><td><div class="actions"><button onclick="editTransaction('${t.id}')">Edit</button><button class="danger" onclick="deleteTransaction('${t.id}')">Delete</button></div></td></tr>`).join('')||'<tr><td colspan="6">No transactions found.</td></tr>';
 }
-function newTransaction(){ $('transactionId').value='';$('txType').value='Income';$('txAmount').value='';$('txCurrency').value='PKR';$('txCategory').value='';$('txDescription').value='';$('txDate').value=new Date().toISOString().slice(0,10);$('transactionFormTitle').textContent='Add Transaction';$('transactionForm').classList.remove('hidden');}
-function editTransaction(id){const t=transactions.find(x=>String(x.id)===String(id));if(!t)return;$('transactionId').value=t.id;$('txType').value=String(t.type).toLowerCase()==='expense'?'Expense':'Income';$('txAmount').value=t.amount||'';$('txCurrency').value=t.currency||'PKR';$('txCategory').value=t.category||'';$('txDescription').value=t.description||'';$('txDate').value=t.transaction_date||'';$('transactionFormTitle').textContent='Edit Transaction';$('transactionForm').classList.remove('hidden');}
+function newTransaction(){
+$('transactionId').value='';
+['txAmount','txCategory','txDescription'].forEach(x=>$(x).value='');
+$('txType').value='Income';$('txCurrency').value='PKR';
+$('txDate').value=new Date().toISOString().slice(0,10);
+$('transactionFormTitle').textContent='Add Transaction';
+$('transactionForm').classList.remove('hidden');
+}
+function editTransaction(id){
+const t=transactions.find(x=>String(x.id)===String(id));if(!t)return;
+$('transactionId').value=t.id;$('txType').value=t.type;
+$('txAmount').value=t.amount;$('txCurrency').value=t.currency||'PKR';
+$('txCategory').value=t.category||'';$('txDescription').value=t.description||'';
+$('txDate').value=t.transaction_date||'';
+$('transactionFormTitle').textContent='Edit Transaction';
+$('transactionForm').classList.remove('hidden');
+}
 function cancelTransaction(){$('transactionForm').classList.add('hidden');}
 async function saveTransaction(){
- const amount=Number($('txAmount').value),description=$('txDescription').value.trim();
- if(!description||!Number.isFinite(amount)||amount<=0){message('Enter a description and a valid amount.',true);return;}
- const record={type:$('txType').value,category:$('txCategory').value.trim()||'General',description,amount,currency:$('txCurrency').value,transaction_date:$('txDate').value||new Date().toISOString().slice(0,10)};
- const id=$('transactionId').value;
- const result=id?await db.from('transactions').update(record).eq('id',id):await db.from('transactions').insert(record);
- if(result.error){message('Transaction save error: '+result.error.message,true);return;}
- cancelTransaction();await refreshAll();showTab('transactions');message(id?'Transaction updated.':'Transaction saved.');
+const amount=Number($('txAmount').value),description=$('txDescription').value.trim();
+if(!description||!amount||amount<=0){message('Enter description and a valid amount.',true);return;}
+const record={type:$('txType').value,amount,currency:$('txCurrency').value,category:$('txCategory').value.trim()||null,description,transaction_date:$('txDate').value||new Date().toISOString().slice(0,10)};
+const id=$('transactionId').value;
+const result=id?await db.from('transactions').update(record).eq('id',id):await db.from('transactions').insert(record);
+if(result.error){message('Transaction save error: '+result.error.message,true);return;}
+cancelTransaction();await refreshAll();showTab('transactions');message(id?'Transaction updated.':'Transaction saved.');
 }
 async function deleteTransaction(id){
- if(!confirm('Delete this transaction?'))return;
- const {error}=await db.from('transactions').delete().eq('id',id);
- if(error){message('Delete error: '+error.message,true);return;}
- await refreshAll();message('Transaction deleted.');
+if(!confirm('Delete this transaction?'))return;
+const {error}=await db.from('transactions').delete().eq('id',id);
+if(error){message('Delete error: '+error.message,true);return;}
+await refreshAll();message('Transaction deleted.');
 }
-
-function customerOptions(selected=''){
- const opts=customers.map(c=>`<option value="${esc(c.id)}" ${String(c.id)===String(selected)?'selected':''}>${esc(c.name)}</option>`).join('');
- $('bCustomer').innerHTML='<option value="">Select customer</option>'+opts;
+function fillCustomerOptions(selected=''){
+$('bCustomer').innerHTML='<option value="">Select customer</option>'+customers.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+$('bCustomer').value=selected;
 }
 function renderBookings(){
- const q=$('bookingSearch').value.toLowerCase();
- const rows=bookings.filter(b=>{
-  const customer=customers.find(c=>String(c.id)===String(b.customer_id));
-  return [customer?.name,b.booking_type,b.destination,b.status].some(v=>String(v||'').toLowerCase().includes(q));
- });
- $('bookingsBody').innerHTML=rows.map(b=>{
-  const customer=customers.find(c=>String(c.id)===String(b.customer_id));
-  const total=Number(b.total||0),paid=Number(b.paid||0);
-  return `<tr><td>${esc(customer?.name||'Unknown customer')}</td><td>${esc(b.booking_type)}</td><td>${esc(b.destination)}</td><td>${esc(b.travel_date||'')}</td><td>${money(total)}</td><td>${money(paid)}</td><td>${money(total-paid)}</td><td>${esc(b.status||'')}</td><td><div class="actions"><button onclick="editBooking('${b.id}')">Edit</button><button class="danger" onclick="deleteBooking('${b.id}')">Delete</button></div></td></tr>`;
- }).join('')||'<tr><td colspan="9">No bookings found.</td></tr>';
+const q=$('bookingSearch').value.toLowerCase();
+const rows=bookings.filter(b=>{
+const c=customers.find(x=>String(x.id)===String(b.customer_id));
+return [c?.name,b.booking_type,b.destination,b.status].some(v=>String(v||'').toLowerCase().includes(q));
+});
+$('bookingsBody').innerHTML=rows.map(b=>{
+const c=customers.find(x=>String(x.id)===String(b.customer_id));
+const balance=Number(b.total||0)-Number(b.paid||0);
+return `<tr><td>${esc(c?.name||'Unknown')}</td><td>${esc(b.booking_type||'')}</td><td>${esc(b.destination)}</td><td>${esc(b.travel_date)}</td><td>${money(b.total)}</td><td>${money(b.paid)}</td><td>${money(balance)}</td><td>${esc(b.status)}</td><td><div class="actions"><button onclick="editBooking('${b.id}')">Edit</button><button class="danger" onclick="deleteBooking('${b.id}')">Delete</button></div></td></tr>`;
+}).join('')||'<tr><td colspan="9">No bookings found.</td></tr>';
 }
 function newBooking(){
- $('bookingId').value='';customerOptions();$('bCustomer').value='';
- $('bType').value='Umrah';$('bDestination').value='';$('bStatus').value='Pending';
- $('bTravelDate').value='';$('bReturnDate').value='';$('bTotal').value='';$('bPaid').value='';$('bNotes').value='';
- $('bookingFormTitle').textContent='Add Booking';$('bookingForm').classList.remove('hidden');
+$('bookingId').value='';fillCustomerOptions();
+['bDestination','bTravelDate','bReturnDate','bTotal','bPaid','bNotes'].forEach(x=>$(x).value='');
+$('bType').value='Umrah';$('bStatus').value='Pending';
+$('bookingFormTitle').textContent='Add Booking';
+$('bookingForm').classList.remove('hidden');
 }
 function editBooking(id){
- const b=bookings.find(x=>String(x.id)===String(id));if(!b)return;
- $('bookingId').value=b.id;customerOptions(b.customer_id);$('bCustomer').value=b.customer_id||'';
- $('bType').value=b.booking_type||'Other';$('bDestination').value=b.destination||'';
- $('bStatus').value=b.status||'Pending';$('bTravelDate').value=b.travel_date||'';
- $('bReturnDate').value=b.return_date||'';$('bTotal').value=b.total??'';
- $('bPaid').value=b.paid??'';$('bNotes').value=b.notes||'';
- $('bookingFormTitle').textContent='Edit Booking';$('bookingForm').classList.remove('hidden');
+const b=bookings.find(x=>String(x.id)===String(id));if(!b)return;
+$('bookingId').value=b.id;fillCustomerOptions(b.customer_id);
+$('bType').value=b.booking_type||'Other';$('bDestination').value=b.destination||'';
+$('bStatus').value=b.status||'Pending';$('bTravelDate').value=b.travel_date||'';
+$('bReturnDate').value=b.return_date||'';$('bTotal').value=b.total||0;
+$('bPaid').value=b.paid||0;$('bNotes').value=b.notes||'';
+$('bookingFormTitle').textContent='Edit Booking';
+$('bookingForm').classList.remove('hidden');
 }
 function cancelBooking(){$('bookingForm').classList.add('hidden');}
 async function saveBooking(){
- const customer_id=$('bCustomer').value;
- const destination=$('bDestination').value.trim();
- const total=Number($('bTotal').value||0),paid=Number($('bPaid').value||0);
- if(!customer_id){message('Please select a customer.',true);return;}
- if(!destination){message('Destination is required.',true);return;}
- if(total<0||paid<0||!Number.isFinite(total)||!Number.isFinite(paid)){message('Enter valid booking amounts.',true);return;}
- const record={
-  customer_id,
-  booking_type:$('bType').value,
-  destination,
-  travel_date:$('bTravelDate').value||null,
-  return_date:$('bReturnDate').value||null,
-  status:$('bStatus').value,
-  total,paid,
-  notes:$('bNotes').value.trim()||null
- };
- const id=$('bookingId').value;
- const result=id?await db.from('bookings').update(record).eq('id',id):await db.from('bookings').insert(record);
- if(result.error){message('Booking save error: '+result.error.message,true);return;}
- cancelBooking();await refreshAll();showTab('bookings');message(id?'Booking updated.':'Booking saved.');
+const customer_id=$('bCustomer').value,destination=$('bDestination').value.trim();
+if(!customer_id||!destination){message('Select a customer and enter destination.',true);return;}
+const record={customer_id,booking_type:$('bType').value,destination,status:$('bStatus').value,travel_date:$('bTravelDate').value||null,return_date:$('bReturnDate').value||null,total:Number($('bTotal').value||0),paid:Number($('bPaid').value||0),notes:$('bNotes').value.trim()||null};
+const id=$('bookingId').value;
+const result=id?await db.from('bookings').update(record).eq('id',id):await db.from('bookings').insert(record);
+if(result.error){message('Booking save error: '+result.error.message,true);return;}
+cancelBooking();await refreshAll();showTab('bookings');message(id?'Booking updated.':'Booking saved.');
 }
 async function deleteBooking(id){
- if(!confirm('Delete this booking?'))return;
- const {error}=await db.from('bookings').delete().eq('id',id);
- if(error){message('Booking delete error: '+error.message,true);return;}
- await refreshAll();showTab('bookings');message('Booking deleted.');
+if(!confirm('Delete this booking?'))return;
+const {error}=await db.from('bookings').delete().eq('id',id);
+if(error){message('Delete error: '+error.message,true);return;}
+await refreshAll();message('Booking deleted.');
+}function renderSuppliers(){
+const q=$('supplierSearch').value.toLowerCase();
+const rows=suppliers.filter(s=>[s.name,s.phone,s.email,s.service].some(v=>String(v||'').toLowerCase().includes(q)));
+$('suppliersBody').innerHTML=rows.map(s=>`<tr>
+<td>${esc(s.name)}</td>
+<td>${esc(s.phone)}</td>
+<td>${esc(s.email)}</td>
+<td>${esc(s.service)}</td>
+<td>${money(s.balance)}</td>
+<td><div class="actions">
+<button onclick="editSupplier('${s.id}')">Edit</button>
+<button class="danger" onclick="deleteSupplier('${s.id}')">Delete</button>
+</div></td></tr>`).join('')||'<tr><td colspan="6">No suppliers found.</td></tr>';
 }
-
-function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-db.auth.onAuthStateChange((_event,session)=>{if(session)openApp();});
+function newSupplier(){
+$('supplierId').value='';
+['sName','sPhone','sEmail','sService','sBalance','sNotes'].forEach(x=>$(x).value='');
+$('supplierFormTitle').textContent='Add Supplier';
+$('supplierForm').classList.remove('hidden');
+}
+function editSupplier(id){
+const s=suppliers.find(x=>String(x.id)===String(id));if(!s)return;
+$('supplierId').value=s.id;
+$('sName').value=s.name||'';
+$('sPhone').value=s.phone||'';
+$('sEmail').value=s.email||'';
+$('sService').value=s.service||'';
+$('sBalance').value=s.balance||0;
+$('sNotes').value=s.notes||'';
+$('supplierFormTitle').textContent='Edit Supplier';
+$('supplierForm').classList.remove('hidden');
+}
+function cancelSupplier(){$('supplierForm').classList.add('hidden');}
+async function saveSupplier(){
+const name=$('sName').value.trim();
+if(!name){message('Supplier name is required.',true);return;}
+const record={
+name,
+phone:$('sPhone').value.trim()||null,
+email:$('sEmail').value.trim()||null,
+service:$('sService').value.trim()||null,
+balance:Number($('sBalance').value||0),
+notes:$('sNotes').value.trim()||null
+};
+const id=$('supplierId').value;
+const result=id
+?await db.from('suppliers').update(record).eq('id',id)
+:await db.from('suppliers').insert(record);
+if(result.error){message('Supplier save error: '+result.error.message,true);return;}
+cancelSupplier();
+await refreshAll();
+showTab('suppliers');
+message(id?'Supplier updated.':'Supplier saved.');
+}
+async function deleteSupplier(id){
+if(!confirm('Delete this supplier?'))return;
+const {error}=await db.from('suppliers').delete().eq('id',id);
+if(error){message('Delete error: '+error.message,true);return;}
+await refreshAll();
+message('Supplier deleted.');
+}db.auth.onAuthStateChange((event,session)=>{
+if(session){
 openApp();
+}
+});
+(async()=>{
+const {data:{session}}=await db.auth.getSession();
+if(session){
+await openApp();
+}
+})();
 </script>
 </body>
 </html>
