@@ -72,3 +72,5 @@ jobs:
 # Deployment trigger: open voucher PDFs in an in-page preview with a download control.
 
 # Deployment trigger: publish the Cashbook and Bank Ledger module after validation.
+
+# Deployment trigger: publish the validated nine-report module.
