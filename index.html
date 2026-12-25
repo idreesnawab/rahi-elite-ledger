@@ -288,11 +288,13 @@ async function loadBranchPermissions(){
 }
 async function loadV11Workspace(){
  const uid=v11User?.id;if(!uid)return;
- const [pr,br,mr]=await Promise.all([db.from('profiles').select('*').eq('id',uid).maybeSingle(),db.from('branches').select('*').eq('is_active',true).order('branch_name'),db.from('branch_memberships').select('*').eq('user_id',uid).eq('is_active',true)]);
- if(pr.error||br.error||mr.error){message('Workspace access could not be loaded: '+(pr.error||br.error||mr.error).message,true);return;}
- v11Profile=pr.data||{};v11Branches=br.data||[];v11Memberships=mr.data||[];
- const isOwner=v11Profile.role==='owner';
- let allowed=v11Branches;if(!isOwner)allowed=v11Branches.filter(b=>v11Memberships.some(m=>m.branch_id===b.id));
+ try{
+  const [pr,br]=await Promise.all([db.from('profiles').select('*').eq('id',uid).maybeSingle(),db.from('branches').select('*').eq('is_active',true).order('branch_name')]);
+  if(pr.error||br.error)throw (pr.error||br.error);
+  v11Profile=pr.data||{};v11Branches=br.data||[];
+  const isOwner=String(v11Profile.role||'').toLowerCase()==='owner';
+  if(!isOwner){const mr=await db.from('branch_memberships').select('*').eq('user_id',uid).eq('is_active',true);if(mr.error)throw mr.error;v11Memberships=mr.data||[];}else{v11Memberships=[];}
+  let allowed=v11Branches;if(!isOwner)allowed=v11Branches.filter(b=>v11Memberships.some(m=>m.branch_id===b.id));
  if(!allowed.length){message('No active branch is assigned to this account. Ask the owner to assign a branch.',true);$('activeBranch').innerHTML='<option value="">No branch access</option>';activeBranchId=null;return;}
  const preferred=allowed.find(b=>b.is_main)||allowed[0];activeBranchId=activeBranchId&&allowed.some(b=>b.id===activeBranchId)?activeBranchId:preferred.id;
  v11Role=isOwner?'owner':String(v11Memberships.find(m=>m.branch_id===activeBranchId)?.role||'staff').toLowerCase();
@@ -304,6 +306,7 @@ async function loadV11Workspace(){
  document.querySelectorAll('.navbtn[data-tab]').forEach(b=>{const mod=tabModules[b.dataset.tab];if(mod)b.classList.toggle('hidden',!v11ClientCan(mod,'view'));});
  document.querySelectorAll('.navbtn[data-tab=team]').forEach(b=>b.classList.toggle('hidden',!isOwner));
  $('branchHelp').textContent=isOwner?'Owner workspace • branch data is isolated by selection':'Your '+v11Role+' access for this branch';
+ }catch(e){console.error('V11 workspace load failed',e);message('Workspace access could not be loaded: '+(e?.message||'Unknown error'),true);$('app').classList.add('hidden');$('loginPanel').classList.remove('hidden');}
 }
 const permissionModules=[['currency_rates','Currency Rates'],['customers','Customers'],['bookings','Bookings'],['tickets','Air Tickets'],['visas','Visas'],['umrah_cases','Umrah Cases'],['transactions','Transactions'],['vouchers','Vouchers'],['suppliers','Suppliers'],['invoices','Invoices'],['customer_payments','Customer Payments'],['customer_refunds','Customer Refunds'],['supplier_bills','Supplier Bills'],['supplier_payments','Supplier Payments'],['reports','Reports'],['cashbook','Cashbook / Ledger'],['backup','Backup / Restore']];
 let editingPermissionMember=null;
