@@ -48,4 +48,4 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
-# Deployment trigger: deploy validated V11 source with hardened backup restore.
+# Deployment trigger: publish validated V11 source after refund backup regression tests pass.
