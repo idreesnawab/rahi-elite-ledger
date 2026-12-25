@@ -1,0 +1,35 @@
+create schema if not exists auth;
+create table auth.users(id uuid primary key);
+create or replace function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
+
+create table public.branches(id uuid primary key default gen_random_uuid(), is_active boolean not null default true);
+create table public.customers(id uuid primary key default gen_random_uuid(), branch_id uuid, name text);
+create table public.bookings(id uuid primary key default gen_random_uuid(), branch_id uuid, customer_id uuid);
+create table public.invoices(
+ id uuid primary key default gen_random_uuid(), invoice_no text, customer_id uuid,
+ amount numeric(14,2), paid numeric(14,2), status text, currency text,
+ booking_id uuid, branch_id uuid
+);
+create table public.transactions(
+ id uuid primary key default gen_random_uuid(), type text, category text, description text,
+ amount numeric(14,2), customer_id uuid, booking_id uuid, transaction_date date,
+ currency text, branch_id uuid, transfer_id uuid
+);
+create table public.customer_payments(
+ id uuid primary key default gen_random_uuid(), customer_id uuid, invoice_id uuid,
+ amount numeric(14,2), currency text, payment_date date, payment_method text,
+ reference text, notes text, transaction_id uuid, created_by uuid, branch_id uuid
+);
+create table public.branch_transfers(
+ id uuid primary key default gen_random_uuid(), from_branch_id uuid, to_branch_id uuid,
+ amount numeric(14,2), currency text, transfer_date date,
+ status text check(status in ('pending','approved','rejected','completed','cancelled')),
+ notes text, requested_by uuid, approved_by uuid, completed_by uuid, updated_at timestamptz default now()
+);
+
+create or replace function public.v11_can_manage_branch(uuid) returns boolean
+language sql stable as $$ select true $$;
+create or replace function public.is_owner() returns boolean
+language sql stable as $$ select true $$;
+create or replace function public.v11_is_manager_for_branch(uuid) returns boolean
+language sql stable as $$ select true $$;
