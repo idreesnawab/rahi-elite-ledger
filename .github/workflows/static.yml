@@ -42,6 +42,7 @@ jobs:
         run: |
           test -s index.html
           test -s rahi-elite-logo.svg
+          test -s rahi-elite-logo-new.jpg
           grep -q 'RAHI ELITE' index.html
 
       - name: Prepare website
@@ -49,6 +50,7 @@ jobs:
           mkdir site
           cp index.html site/index.html
           cp rahi-elite-logo.svg site/rahi-elite-logo.svg
+          cp rahi-elite-logo-new.jpg site/rahi-elite-logo-new.jpg
 
       - name: Upload website artifact
         uses: actions/upload-pages-artifact@v3
