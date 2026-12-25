@@ -17,7 +17,8 @@ assert.match(html, /db\.from\('backup_history'\)\.select/, 'backup history must 
 assert.match(html, /action_type:'backup'/, 'backup creation must be recorded in history');
 assert.match(html, /action_type:'restore'/, 'restore completion must be recorded in history');
 assert.match(html, /const names=\['customers','bookings','umrah_cases','tickets','visas'\]/, 'operational branch records must be included');
-assert.match(html, /names\.push\('transactions','vouchers','suppliers','invoices','customer_payments','customer_refunds','supplier_bills','supplier_payments','cashbook_transfers','currency_exchange_rates'\)/, 'owner backup must include financial, voucher, refund and cashbook records');
+assert.match(html, /names\.push\('transactions','vouchers','suppliers','invoices','customer_payments','customer_refunds','supplier_bills','supplier_payments','cashbook_transfers'\)/, 'owner backup must include financial, voucher, refund and cashbook records');
+assert.match(html, /v11ClientCan\('currency_rates','view'\)\)names\.push\('currency_exchange_rates'\)/, 'backup must include exchange rates only when the user has currency-rate view permission');
 assert.match(html, /if\(v11Role==='owner'\)names\.push\('branch_transfers'\)/, 'owner backup must include inter-branch transfer records');
 assert.match(html, /name==='branch_transfers'\?db\.from\(name\)\.select\('\*'\)\.or\(/, 'branch transfers must be selected by either side of the active branch');
 assert.match(html, /row\.from_branch_id!==activeBranchId&&row\.to_branch_id!==activeBranchId/, 'restore must reject inter-branch transfers unrelated to the active branch');
