@@ -197,3 +197,81 @@ $function$;
 
 revoke all on function public.restore_customer_refund_record(jsonb) from public;
 grant execute on function public.restore_customer_refund_record(jsonb) to authenticated;
+
+
+-- Make customer payment retries safe (the supplier-payment path already uses
+-- the same request-key pattern).
+alter table public.customer_payments
+  add column if not exists idempotency_key uuid;
+create unique index if not exists customer_payments_idempotency_key_uidx
+  on public.customer_payments(idempotency_key)
+  where idempotency_key is not null;
+
+drop function if exists public.receive_customer_payment(uuid,numeric,date,text,text,text);
+create or replace function public.receive_customer_payment(
+  p_invoice_id uuid,
+  p_amount numeric,
+  p_payment_date date,
+  p_payment_method text,
+  p_reference text,
+  p_notes text,
+  p_request_id uuid
+) returns jsonb
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $function$
+declare
+  v_invoice public.invoices%rowtype;
+  v_existing public.customer_payments%rowtype;
+  v_transaction_id uuid;
+  v_payment_id uuid;
+  v_balance numeric;
+  v_new_paid numeric;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_request_id is null then raise exception 'Payment request ID required'; end if;
+  if p_amount is null or p_amount <= 0 then raise exception 'Payment amount must be greater than zero'; end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(p_request_id::text, 0));
+  select * into v_existing from public.customer_payments
+    where idempotency_key = p_request_id;
+  if found then
+    if not public.v11_can_manage_branch(v_existing.branch_id) then raise exception 'Branch access denied'; end if;
+    return jsonb_build_object('payment_id',v_existing.id,'transaction_id',v_existing.transaction_id,'duplicate',true);
+  end if;
+
+  select * into v_invoice from public.invoices where id=p_invoice_id for update;
+  if not found then raise exception 'Invoice not found'; end if;
+  if not public.v11_can_manage_branch(v_invoice.branch_id) then raise exception 'Manager or owner access required'; end if;
+
+  v_balance := coalesce(v_invoice.amount,0)-coalesce(v_invoice.paid,0);
+  if p_amount > v_balance then raise exception 'Payment exceeds outstanding balance'; end if;
+  v_new_paid := coalesce(v_invoice.paid,0)+p_amount;
+
+  insert into public.transactions(type,category,description,amount,customer_id,booking_id,transaction_date,currency,branch_id)
+  values ('Income','Customer Payment','Payment received for invoice '||v_invoice.invoice_no,
+    p_amount,v_invoice.customer_id,v_invoice.booking_id,coalesce(p_payment_date,current_date),
+    coalesce(v_invoice.currency,'PKR'),v_invoice.branch_id)
+  returning id into v_transaction_id;
+
+  update public.invoices
+    set paid=v_new_paid,
+        status=case when v_new_paid>=coalesce(v_invoice.amount,0) then 'Paid'
+                    when v_new_paid>0 then 'Partial' else 'Pending' end
+    where id=p_invoice_id;
+
+  insert into public.customer_payments(customer_id,invoice_id,amount,currency,payment_date,
+    payment_method,reference,notes,transaction_id,created_by,branch_id,idempotency_key)
+  values (v_invoice.customer_id,p_invoice_id,p_amount,coalesce(v_invoice.currency,'PKR'),
+    coalesce(p_payment_date,current_date),nullif(trim(coalesce(p_payment_method,'')),''),
+    nullif(trim(coalesce(p_reference,'')),''),nullif(trim(coalesce(p_notes,'')),''),
+    v_transaction_id,auth.uid(),v_invoice.branch_id,p_request_id)
+  returning id into v_payment_id;
+
+  return jsonb_build_object('payment_id',v_payment_id,'transaction_id',v_transaction_id,'duplicate',false);
+end;
+$function$;
+
+revoke all on function public.receive_customer_payment(uuid,numeric,date,text,text,text,uuid) from public;
+grant execute on function public.receive_customer_payment(uuid,numeric,date,text,text,text,uuid) to authenticated;
