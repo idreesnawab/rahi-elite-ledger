@@ -28,3 +28,20 @@ for(const needle of [
 const types=[...html.matchAll(/<option value="(daily|monthly|yearly|sales|expense|pnl|customer|supplier|refund)">/g)].map(x=>x[1]);
 if(new Set(types).size!==9)throw new Error('Expected nine distinct report types');
 console.log('All nine report types, currency/date filters, transfer exclusions and CSV export checks passed.');
+
+const reconciliationChecks=[
+  ['Accounting Reconciliation navigation','data-tab="reconciliation"'],
+  ['Reconciliation view','id="reconciliationTab"'],
+  ['Income and expense calculation','function runAccountingReconciliation()'],
+  ['Voucher double-entry validation',"v.voucher_type==='Journal Voucher'"],
+  ['Cash/bank transfer matching','cashbook_transfer_id'],
+  ['Customer balance reconciliation','billed-received+refunded'],
+  ['Supplier balance reconciliation','supplierSummaries.filter'],
+  ['Cash and bank balances','account_type'],
+  ['Possible duplicate detection','Possible duplicate voucher'],
+  ['CSV export','function exportReconciliationCsv()'],
+  ['Read-only notice','No records will be changed or deleted.']
+];
+for(const [name,needle] of reconciliationChecks)if(!html.includes(needle)&&!script.includes(needle))throw new Error('Reconciliation check missing: '+name);
+if(!script.includes("t.category!=='Cash/Bank Transfer'"))throw new Error('Transfers must be excluded from operating income and expenses');
+console.log('Accounting reconciliation UI, ledger checks, duplicate detection and read-only safeguards passed.');
