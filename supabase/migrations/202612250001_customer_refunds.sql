@@ -21,6 +21,8 @@ create index if not exists customer_refunds_branch_date_idx
   on public.customer_refunds(branch_id, refund_date desc);
 create index if not exists customer_refunds_payment_idx
   on public.customer_refunds(payment_id);
+create unique index if not exists customer_refunds_transaction_uidx
+  on public.customer_refunds(transaction_id);
 
 alter table public.customer_refunds enable row level security;
 drop policy if exists customer_refunds_manager_select on public.customer_refunds;
