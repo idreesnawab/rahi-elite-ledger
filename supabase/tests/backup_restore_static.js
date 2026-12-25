@@ -2,8 +2,8 @@ const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const html = fs.readFileSync('index.html', 'utf8');
 
-assert.match(html, /const required=\[\.\.\.baseTables,\.\.\.\(v11Role==='staff'\?\[\]:financeTables\)\]/,
-  'backup restore must require tables appropriate to the signed-in role');
+assert.match(html, /const required=\[\.\.\.baseTables,\.\.\.\(v11Role==='staff'\?\[\]:financeTables\.filter\(k=>k!=='vouchers'\)\)\]/,
+  'legacy V11 backups may omit the newer voucher table');
 assert.match(html, /v11Role==='staff'&&\(\(parsed\.tables\.customer_refunds\|\|\[\]\)\.length\|\|financeTables\.some/,
   'staff restore must reject financial data');
 assert.match(html, /if\(v11Role!=='staff'\)names\.push\('transactions','vouchers','suppliers'/,
