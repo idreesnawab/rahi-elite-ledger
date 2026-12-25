@@ -531,7 +531,8 @@ $('backupFile').addEventListener('change',async e=>{
   const financeTables=['transactions','vouchers','suppliers','invoices','customer_payments','supplier_bills','supplier_payments'];
   const required=[...baseTables,...(v11Role==='staff'?[]:financeTables.filter(k=>k!=='vouchers'))];
   if(parsed.app!=='RAHI ELITE LEDGER'||parsed.version!==11||parsed.backup_type!=='branch-data-v11'||parsed.branch_id!==activeBranchId||!parsed.tables||!required.every(k=>Array.isArray(parsed.tables[k])))throw new Error('This V11 backup is invalid, incomplete for your role, or belongs to a different branch.');
-  if(parsed.tables.vouchers!==undefined&&!Array.isArray(parsed.tables.vouchers))throw new Error('The voucher section in this backup is invalid.');\n  if(parsed.tables.customer_refunds!==undefined&&!Array.isArray(parsed.tables.customer_refunds))throw new Error('The customer refund section in this backup is invalid.');
+  if(parsed.tables.vouchers!==undefined&&!Array.isArray(parsed.tables.vouchers))throw new Error('The voucher section in this backup is invalid.');
+  if(parsed.tables.customer_refunds!==undefined&&!Array.isArray(parsed.tables.customer_refunds))throw new Error('The customer refund section in this backup is invalid.');
   if(v11Role==='staff'&&((parsed.tables.customer_refunds||[]).length||financeTables.some(k=>Array.isArray(parsed.tables[k])&&parsed.tables[k].length)))throw new Error('Staff backups cannot contain financial records.');
   const allTables=[...required,...(Array.isArray(parsed.tables.vouchers)?['vouchers']:[]),...(Array.isArray(parsed.tables.customer_refunds)?['customer_refunds']:[])];
   for(const table of allTables){
