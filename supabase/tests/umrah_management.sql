@@ -9,14 +9,14 @@ begin
  if not exists(select 1 from pg_policies where schemaname='public' and tablename='umrah_groups' and policyname='umrah_groups_select') then raise exception 'umrah_groups select policy missing'; end if;
  if not exists(select 1 from pg_policies where schemaname='public' and tablename='umrah_pilgrims' and policyname='umrah_pilgrims_insert') then raise exception 'umrah_pilgrims insert policy missing'; end if;
  if not exists(select 1 from pg_policies where schemaname='public' and tablename='umrah_arrangements' and policyname='umrah_arrangements_update') then raise exception 'umrah_arrangements update policy missing'; end if;
-end $;
-do $
+end $$;
+do $$
 begin
  if not exists(select 1 from pg_indexes where schemaname='public' and indexname='umrah_cases_group_branch_idx') then raise exception 'Umrah case group index missing'; end if;
  if not exists(select 1 from pg_indexes where schemaname='public' and indexname='umrah_cases_invoice_branch_idx') then raise exception 'Umrah case invoice index missing'; end if;
  if not exists(select 1 from pg_indexes where schemaname='public' and indexname='umrah_pilgrims_case_branch_idx') then raise exception 'Umrah pilgrim case/branch index missing'; end if;
  if not exists(select 1 from pg_indexes where schemaname='public' and indexname='umrah_arrangements_case_branch_idx') then raise exception 'Umrah arrangement case/branch index missing'; end if;
-end $;
+end $$;
 do $$
 begin
  if not exists(select 1 from information_schema.columns where table_schema='public' and table_name='umrah_cases' and column_name='group_id') then raise exception 'Umrah case group link missing'; end if;
