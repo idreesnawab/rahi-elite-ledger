@@ -3,7 +3,7 @@ do $$ begin create role authenticated; exception when duplicate_object then null
 do $$ begin create role service_role; exception when duplicate_object then null; end $$;
 create schema if not exists auth;
 create table auth.users(id uuid primary key);
-create or replace function auth.uid() returns uuid language sql stable as $$ select null::uuid $$;
+create or replace function auth.uid() returns uuid language sql stable as $ select '11111111-1111-4111-8111-111111111111'::uuid $;
 
 create table public.branches(id uuid primary key default gen_random_uuid(), is_active boolean not null default true);
 create table public.customers(id uuid primary key default gen_random_uuid(), branch_id uuid, name text);
