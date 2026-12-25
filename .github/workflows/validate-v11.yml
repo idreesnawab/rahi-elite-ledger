@@ -116,5 +116,7 @@ jobs:
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225211000_v11_umrah_fk_indexes.sql
       - name: Verify Umrah groups, pilgrim records, arrangements, RLS and indexes
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/umrah_management.sql
+      - name: Revoke anonymous execution from SECURITY DEFINER functions
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225212000_v11_restrict_anon_security_definer.sql
       - name: Final public schema security gate
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/security_final_audit.sql
