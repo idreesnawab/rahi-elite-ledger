@@ -1,1 +1,1 @@
-Deploy approved RAHI ELITE Ledger V11 Visa Invoice feature. Source commit: 2441d5641096c81587685eee4002bb09bee85dff
+Deploy approved RAHI ELITE Ledger V11 Voucher Management module (Payment, Receipt, Journal, Expense vouchers), automatic voucher numbering, accounting linkage, print/PDF and secure backup restore. Source commit: 4ba4dd85cb58a394a32f66586f94623292c95e5f
