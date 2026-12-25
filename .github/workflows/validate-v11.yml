@@ -135,3 +135,5 @@ jobs:
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226230000_v11_consolidate_transactions_rls_permissive_policies.sql
       - name: Verify transactions RLS policy consolidation
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/transactions_rls_policy_consolidation.sql
+      - name: Verify customer history cannot be deleted
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226240000_v11_preserve_customer_history_on_delete.sql && psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/customer_delete_guard.sql
