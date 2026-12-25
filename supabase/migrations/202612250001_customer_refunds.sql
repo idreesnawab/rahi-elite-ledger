@@ -53,6 +53,7 @@ begin
   if auth.uid() is null then raise exception 'Authentication required'; end if;
   if p_request_id is null then raise exception 'Refund request ID required'; end if;
   if p_amount is null or p_amount <= 0 then raise exception 'Refund amount must be greater than zero'; end if;
+  if p_amount <> round(p_amount,2) then raise exception 'Refund amount supports at most two decimal places'; end if;
 
   perform pg_advisory_xact_lock(hashtextextended(p_request_id::text, 0));
   select id, branch_id into v_refund_id, v_existing_branch
@@ -144,7 +145,7 @@ begin
   if v_id is null or v_payment_id is null or v_invoice_id is null or
      v_transaction_id is null or v_branch_id is null or
      v_customer_id is null or v_request_id is null or
-     v_amount is null or v_amount <= 0 then
+     v_amount is null or v_amount <= 0 or v_amount <> round(v_amount,2) then
     raise exception 'Backup refund record is incomplete';
   end if;
   if v_currency not in ('PKR','SAR','USD') then raise exception 'Unsupported currency'; end if;
@@ -231,6 +232,7 @@ begin
   if auth.uid() is null then raise exception 'Authentication required'; end if;
   if p_request_id is null then raise exception 'Payment request ID required'; end if;
   if p_amount is null or p_amount <= 0 then raise exception 'Payment amount must be greater than zero'; end if;
+  if p_amount <> round(p_amount,2) then raise exception 'Payment amount supports at most two decimal places'; end if;
 
   perform pg_advisory_xact_lock(hashtextextended(p_request_id::text, 0));
   select * into v_existing from public.customer_payments
