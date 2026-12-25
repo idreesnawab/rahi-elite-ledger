@@ -82,3 +82,5 @@ jobs:
 # Deployment trigger: publish the validated Umrah Management module with groups, pilgrim passports, visa status, travel arrangements and invoice-linked payments.
 
 # Deployment trigger: show the Print Umrah File action prominently in case details.
+
+# Deployment trigger: add per-case Print action to the Umrah case list.
