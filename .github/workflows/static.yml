@@ -78,3 +78,5 @@ jobs:
 # Deployment trigger: publish the validated complete backup, checksum verification, backup history and safe restore module.
 
 # Deployment trigger: publish the validated PKR/SAR/USD multi-currency dashboard, branch exchange rates and safe backup integration.
+
+# Deployment trigger: publish the validated Umrah Management module with groups, pilgrim passports, visa status, travel arrangements and invoice-linked payments.
