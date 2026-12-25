@@ -274,3 +274,137 @@ $function$;
 
 revoke all on function public.receive_customer_payment(uuid,numeric,date,text,text,text,uuid) from public;
 grant execute on function public.receive_customer_payment(uuid,numeric,date,text,text,text,uuid) to authenticated;
+
+
+-- Normalize branch transfer status values to match the table CHECK constraint
+-- and the UI's lowercase status comparisons.
+create or replace function public.v11_request_branch_transfer(
+  p_from_branch_id uuid,p_to_branch_id uuid,p_amount numeric,
+  p_currency text,p_transfer_date date,p_notes text
+) returns jsonb
+language plpgsql security definer
+set search_path = pg_catalog, public
+as $function$
+declare v_id uuid; v_currency text;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_from_branch_id is null or p_to_branch_id is null or p_from_branch_id=p_to_branch_id then
+    raise exception 'Invalid transfer branches';
+  end if;
+  if not public.v11_can_manage_branch(p_from_branch_id) then
+    raise exception 'Source branch manager or owner required';
+  end if;
+  if not exists(select 1 from public.branches where id=p_to_branch_id and is_active=true) then
+    raise exception 'Destination branch is not active';
+  end if;
+  if p_amount is null or p_amount<=0 then raise exception 'Transfer amount must be greater than zero'; end if;
+  v_currency:=upper(trim(coalesce(p_currency,'PKR')));
+  if v_currency not in ('PKR','SAR','USD') then raise exception 'Unsupported currency'; end if;
+  insert into public.branch_transfers(from_branch_id,to_branch_id,amount,currency,transfer_date,status,notes,requested_by)
+  values(p_from_branch_id,p_to_branch_id,p_amount,v_currency,coalesce(p_transfer_date,current_date),
+    'pending',nullif(trim(p_notes),''),auth.uid())
+  returning id into v_id;
+  return jsonb_build_object('success',true,'transfer_id',v_id,'status','pending');
+end;
+$function$;
+
+create or replace function public.v11_approve_branch_transfer(p_transfer_id uuid)
+returns jsonb
+language plpgsql security definer
+set search_path = pg_catalog, public
+as $function$
+declare v_transfer public.branch_transfers%rowtype;
+begin
+  select * into v_transfer from public.branch_transfers where id=p_transfer_id for update;
+  if not found then raise exception 'Transfer not found'; end if;
+  if not public.is_owner() and not public.v11_is_manager_for_branch(v_transfer.to_branch_id) then
+    raise exception 'Destination branch manager approval required';
+  end if;
+  if v_transfer.status<>'pending' then raise exception 'Only pending transfers can be approved'; end if;
+  update public.branch_transfers set status='approved',approved_by=auth.uid(),updated_at=now() where id=p_transfer_id;
+  return jsonb_build_object('success',true,'transfer_id',p_transfer_id,'status','approved');
+end;
+$function$;
+
+create or replace function public.v11_complete_branch_transfer(p_transfer_id uuid)
+returns jsonb
+language plpgsql security definer
+set search_path = pg_catalog, public
+as $function$
+declare
+  v_transfer public.branch_transfers%rowtype;
+  v_expense_id uuid;
+  v_income_id uuid;
+  v_count integer;
+begin
+  select * into v_transfer from public.branch_transfers where id=p_transfer_id for update;
+  if not found then raise exception 'Transfer not found'; end if;
+  if not public.is_owner() and not public.v11_is_manager_for_branch(v_transfer.from_branch_id) then
+    raise exception 'Source branch manager or owner required';
+  end if;
+  if v_transfer.status<>'approved' then raise exception 'Transfer must be approved first'; end if;
+  select count(*) into v_count from public.transactions where transfer_id=p_transfer_id;
+  if v_count<>0 then raise exception 'Transfer ledger entries already exist'; end if;
+
+  insert into public.transactions(type,category,description,amount,transaction_date,currency,branch_id,transfer_id)
+  values('Expense','Branch Transfer','Transfer sent to branch '||v_transfer.to_branch_id::text,
+    v_transfer.amount,v_transfer.transfer_date,v_transfer.currency,v_transfer.from_branch_id,p_transfer_id)
+  returning id into v_expense_id;
+  insert into public.transactions(type,category,description,amount,transaction_date,currency,branch_id,transfer_id)
+  values('Income','Branch Transfer','Transfer received from branch '||v_transfer.from_branch_id::text,
+    v_transfer.amount,v_transfer.transfer_date,v_transfer.currency,v_transfer.to_branch_id,p_transfer_id)
+  returning id into v_income_id;
+  update public.branch_transfers set status='completed',completed_by=auth.uid(),updated_at=now() where id=p_transfer_id;
+  return jsonb_build_object('success',true,'transfer_id',p_transfer_id,
+    'expense_transaction_id',v_expense_id,'income_transaction_id',v_income_id,'status','completed');
+end;
+$function$;
+
+-- Refund history makes its payment, invoice and transaction parents immutable
+-- with respect to deletion and key ownership changes.
+create or replace function public.protect_customer_refund_parent_links()
+returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, public
+as $function$
+begin
+  if tg_table_name='invoices' then
+    if tg_op='DELETE' and exists(select 1 from public.customer_refunds where invoice_id=old.id) then
+      raise exception 'Cannot delete an invoice with refund history';
+    end if;
+    if tg_op='UPDATE' and (
+      new.branch_id is distinct from old.branch_id or
+      new.customer_id is distinct from old.customer_id
+    ) and exists(select 1 from public.customer_refunds where invoice_id=old.id) then
+      raise exception 'Cannot change invoice ownership after refunds are recorded';
+    end if;
+  elsif tg_table_name='customer_payments' then
+    if tg_op='DELETE' and exists(select 1 from public.customer_refunds where payment_id=old.id) then
+      raise exception 'Cannot delete a payment with refund history';
+    end if;
+    if tg_op='UPDATE' and (
+      new.branch_id is distinct from old.branch_id or
+      new.customer_id is distinct from old.customer_id or
+      new.invoice_id is distinct from old.invoice_id or
+      new.amount is distinct from old.amount
+    ) and exists(select 1 from public.customer_refunds where payment_id=old.id) then
+      raise exception 'Cannot modify a payment with refund history';
+    end if;
+  end if;
+  if tg_op='DELETE' then return old; end if;
+  return new;
+end;
+$function$;
+
+drop trigger if exists customer_refund_invoice_parent_guard on public.invoices;
+create trigger customer_refund_invoice_parent_guard
+before update or delete on public.invoices
+for each row execute function public.protect_customer_refund_parent_links();
+
+drop trigger if exists customer_refund_payment_parent_guard on public.customer_payments;
+create trigger customer_refund_payment_parent_guard
+before update or delete on public.customer_payments
+for each row execute function public.protect_customer_refund_parent_links();
+
+revoke all on function public.protect_customer_refund_parent_links() from public;
