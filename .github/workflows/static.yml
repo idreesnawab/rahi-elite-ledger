@@ -92,3 +92,5 @@ jobs:
 # Deployment trigger: publish validated mobile responsive navigation, forms, invoices and backup download improvements.
 
 # Deployment trigger: publish validated desktop responsive workspace, complete sidebar, reports, printing and keyboard shortcuts.
+
+# Deployment trigger: publish validated read-only accounting reconciliation dashboard and ledger checks.
