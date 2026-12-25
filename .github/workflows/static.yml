@@ -94,3 +94,5 @@ jobs:
 # Deployment trigger: publish validated desktop responsive workspace, complete sidebar, reports, printing and keyboard shortcuts.
 
 # Deployment trigger: publish validated read-only accounting reconciliation dashboard and ledger checks.
+
+# Deployment trigger: publish consistent original RAHI ELITE logo across the V11 app and print views after CI passed.
