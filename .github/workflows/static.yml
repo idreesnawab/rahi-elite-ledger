@@ -48,4 +48,4 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
-# Deployment trigger: publish validated V11 source after refund backup regression tests pass.
+# Deployment trigger: publish V11 with validated granular member permissions.
