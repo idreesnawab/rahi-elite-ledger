@@ -5,6 +5,7 @@ on:
     branches:
       - v11-audit-fixes
       - v11-development
+      - uat/final-acceptance-2026-12-26
   pull_request:
     branches:
       - v11-development
@@ -107,15 +108,16 @@ jobs:
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/branch_transfer_restore.sql
       - name: Test refund, payment idempotency and branch transfers
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/refund_accounting.sql
-
-# Revalidate complete backup, branch transfer restore and history controls.
-
       - name: Apply Umrah management migration
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225210000_v11_umrah_management.sql
       - name: Add indexes for Umrah foreign keys
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225211000_v11_umrah_fk_indexes.sql
       - name: Verify Umrah groups, pilgrim records, arrangements, RLS and indexes
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/umrah_management.sql
+      - name: Fix branch-transfer linked-record validation
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226200000_v11_fix_branch_transfer_link_validation.sql
+      - name: Verify branch-transfer accounting guard
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/branch_transfer_validation.sql
       - name: Revoke anonymous execution from SECURITY DEFINER functions
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225212000_v11_restrict_anon_security_definer.sql
       - name: Final public schema security gate
