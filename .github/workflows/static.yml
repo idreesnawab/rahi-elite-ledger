@@ -27,6 +27,17 @@ jobs:
         with:
           ref: v11-development
 
+      - name: Validate JavaScript syntax
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          html = pathlib.Path('index.html').read_text(encoding='utf-8')
+          scripts = re.findall(r'<script(?:\\s[^>]*)?>(.*?)</script>', html, re.S)
+          if not scripts or not scripts[-1].strip():
+              raise SystemExit('Application JavaScript block was not found')
+          pathlib.Path('/tmp/rahi-elite-app.js').write_text(scripts[-1], encoding='utf-8')
+          PY
+          node --check /tmp/rahi-elite-app.js
       - name: Validate required website files
         run: |
           test -s index.html
