@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const html = fs.readFileSync('index.html', 'utf8');
 const migration = fs.readFileSync('supabase/migrations/20261225190000_v11_backup_history.sql', 'utf8');
+const transferMigration = fs.readFileSync('supabase/migrations/20261225191000_v11_branch_transfer_restore.sql', 'utf8');
 
 assert.match(html, /schema_version:2/, 'new backups must use the integrity-aware schema');
 assert.match(html, /backupSha256\(JSON\.stringify\(payload\)\)/, 'backup generation must calculate a SHA-256 checksum');
@@ -17,11 +18,18 @@ assert.match(html, /action_type:'backup'/, 'backup creation must be recorded in 
 assert.match(html, /action_type:'restore'/, 'restore completion must be recorded in history');
 assert.match(html, /const names=\['customers','bookings','umrah_cases','tickets','visas'\]/, 'operational branch records must be included');
 assert.match(html, /names\.push\('transactions','vouchers','suppliers','invoices','customer_payments','customer_refunds','supplier_bills','supplier_payments','cashbook_transfers'\)/, 'owner backup must include financial, voucher, refund and cashbook records');
+assert.match(html, /if\(v11Role==='owner'\)names\.push\('branch_transfers'\)/, 'owner backup must include inter-branch transfer records');
+assert.match(html, /name==='branch_transfers'\?db\.from\(name\)\.select\('\*'\)\.or\(/, 'branch transfers must be selected by either side of the active branch');
+assert.match(html, /row\.from_branch_id!==activeBranchId&&row\.to_branch_id!==activeBranchId/, 'restore must reject inter-branch transfers unrelated to the active branch');
+assert.match(html, /db\.rpc\('restore_v11_branch_transfer_record'/, 'branch transfer restore must use the owner-checked RPC');
+assert.match(migration, /restore_v11_branch_transfer_record/, 'branch transfer restore RPC migration must be present');
 assert.match(html, /Legacy V11 file • no checksum/, 'legacy V11 backups must remain restorable with an explicit warning');
 assert.match(html, /Restore stopped before writing: permission missing/, 'restore must preflight role permissions');
 assert.match(migration, /enable row level security/i, 'backup history table must have RLS enabled');
 assert.match(migration, /public\.is_owner\(\)/, 'backup history must be owner-only');
 assert.match(migration, /grant select, insert on public\.backup_history to authenticated/i, 'history should be append-only for authenticated clients');
 assert.match(migration, /revoke all on public\.backup_history from anon, authenticated/i, 'history must not be publicly accessible');
+assert.match(transferMigration, /public\.is_owner\(\)/, 'branch transfer restore must require the owner');
+assert.match(transferMigration, /revoke all on function public\.restore_v11_branch_transfer_record\(jsonb,uuid\) from public,anon/i, 'branch transfer restore must not be executable by anon or PUBLIC');
 
 console.log('Complete backup, checksum, branch validation, non-destructive restore and owner-only history checks passed.');
