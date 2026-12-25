@@ -74,3 +74,5 @@ jobs:
 # Deployment trigger: publish the Cashbook and Bank Ledger module after validation.
 
 # Deployment trigger: publish the validated nine-report module.
+
+# Deployment trigger: publish the validated complete backup, checksum verification, backup history and safe restore module.
