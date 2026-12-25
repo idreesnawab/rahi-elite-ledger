@@ -1,0 +1,22 @@
+name: Validate RAHI ELITE V11 source
+
+on:
+  push:
+    branches:
+      - v11-audit-fixes
+  pull_request:
+    branches:
+      - v11-development
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Extract and check inline application JavaScript
+        run: |
+          node -e "const fs=require('fs');const html=fs.readFileSync('index.html','utf8');const match=html.match(/<script>([\\s\\S]*?)<\\/script>\\s*<\\/body>/i);if(!match)throw new Error('Inline application script not found');fs.writeFileSync('/tmp/rahi-app.js',match[1]);"
+          node --check /tmp/rahi-app.js
