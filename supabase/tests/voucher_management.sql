@@ -22,6 +22,8 @@ begin
   if pv.transaction_id is null or rv.transaction_id is null or ev.transaction_id is null or jv.transaction_id is not null then
     raise exception 'Voucher transaction linkage is incorrect';
   end if;
+  perform public.restore_v11_voucher_record(to_jsonb(pv));
+  if (select voucher_no from public.vouchers where id=pv.id) <> pv.voucher_no then raise exception 'Voucher restore did not preserve the original voucher number'; end if;
   select count(*) into linked_count from public.transactions where branch_id=b;
   if linked_count <> 3 then raise exception 'Expected three cash-affecting transaction rows, found %', linked_count; end if;
   if (select count(*) from public.transactions where branch_id=b and type='Expense') <> 2 then
@@ -39,6 +41,8 @@ begin
   if not has_table_privilege('authenticated','public.vouchers','select') then raise exception 'authenticated should have voucher select privilege'; end if;
   if has_function_privilege('anon','public.create_v11_voucher(uuid,text,date,numeric,text,text,text,text,text,text,text)','execute') then raise exception 'anon must not execute voucher creation'; end if;
   if not has_function_privilege('authenticated','public.create_v11_voucher(uuid,text,date,numeric,text,text,text,text,text,text,text)','execute') then raise exception 'authenticated must execute voucher creation'; end if;
+  if has_function_privilege('anon','public.restore_v11_voucher_record(jsonb)','execute') then raise exception 'anon must not execute voucher restore'; end if;
+  if not has_function_privilege('authenticated','public.restore_v11_voucher_record(jsonb)','execute') then raise exception 'authenticated must execute voucher restore'; end if;
 end;
 $$;
 
