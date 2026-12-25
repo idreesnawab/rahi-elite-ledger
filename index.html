@@ -160,7 +160,7 @@ async function newRefund(invoiceId){
  const inv=invoices.find(x=>x.id===invoiceId);if(!inv)return;
  const eligible=payments.filter(p=>p.invoice_id===invoiceId).map(p=>({...p,refunded:customerRefunds.filter(r=>r.payment_id===p.id).reduce((n,r)=>n+Number(r.amount||0),0)})).filter(p=>Number(p.amount||0)-p.refunded>0);
  if(!eligible.length)return message('No refundable customer payment is available for this invoice.',true);
- const choices=eligible.map((p,i)=>`${i+1}) ${p.payment_date||''} • ${money(p.amount-p.refunded)} ${p.currency||'PKR'} • ${p.payment_method||'Payment'}`).join('\\n');
+ const choices=eligible.map((p,i)=>`${i+1}) ${p.payment_date||''} • ${money(p.amount-p.refunded)} ${p.currency||'PKR'} • ${p.payment_method||'Payment'}`).join('\n');
  const pick=prompt('Choose the original payment to refund:\n'+choices,'1');if(pick===null)return;
  const payment=eligible[Number(pick)-1];if(!payment)return message('Select a valid payment number.',true);
  const max=Number(payment.amount||0)-payment.refunded;
