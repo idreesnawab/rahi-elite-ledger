@@ -53,7 +53,7 @@ create table public.visas(id uuid primary key default gen_random_uuid(),branch_i
 create table public.umrah_cases(id uuid primary key default gen_random_uuid(),branch_id uuid,customer_id uuid);
 create table public.suppliers(id uuid primary key default gen_random_uuid(),branch_id uuid,name text);
 create table public.supplier_bills(id uuid primary key default gen_random_uuid(),branch_id uuid,supplier_id uuid);
-create table public.supplier_payments(id uuid primary key default gen_random_uuid(),branch_id uuid,supplier_id uuid);
+create table public.supplier_payments(id uuid primary key default gen_random_uuid(),branch_id uuid,supplier_id uuid,transaction_id uuid,payment_method text,reference text);
 
 -- Minimal SECURITY DEFINER accounting RPCs used to test permission-guard migrations.
 create or replace function public.create_supplier_bill(p_supplier_id uuid,p_bill_no text,p_bill_date date,p_amount numeric,p_currency text,p_notes text)
