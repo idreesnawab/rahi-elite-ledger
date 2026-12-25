@@ -386,6 +386,8 @@ function renderVouchers(){
 async function printVoucher(id){
  const v=vouchers.find(x=>x.id===id);if(!v)return;
  if(!window.jspdf?.jsPDF)return message('PDF library is unavailable. Check internet and try again.',true);
+ const viewer=window.open('about:blank','_blank');
+ if(!viewer)return message('Please allow pop-ups so the voucher PDF can open in a new page.',true);
  try{
   const {jsPDF}=window.jspdf,doc=new jsPDF({unit:'mm',format:'a4'});
   const branch=v11Branches.find(x=>x.id===activeBranchId),pageW=210,margin=18;
@@ -426,9 +428,17 @@ async function printVoucher(id){
   const sigW=48;[['Prepared By',margin],['Checked By',margin+sigW+13],['Authorized Signature',margin+2*(sigW+13)]].forEach(([label,x])=>{doc.line(x,y,x+sigW,y);doc.setTextColor(...muted);doc.setFontSize(8);doc.text(label,x+sigW/2,y+6,{align:'center'});});
   doc.setTextColor(...muted);doc.setFontSize(8);doc.text(String(branch?.branch_name||'RAHI ELITE'),pageW/2,287,{align:'center'});
   const fileName=String(v.voucher_no||'RAHI-ELITE-Voucher').replace(/[^a-z0-9_-]/gi,'_')+'.pdf';
-  doc.save(fileName);
-  message('Voucher PDF is being downloaded. Open it from your phone Downloads folder.');
- }catch(err){message('PDF could not be saved: '+(err?.message||err),true);}
+  const pdfBlob=doc.output('blob');
+  const pdfUrl=URL.createObjectURL(pdfBlob);
+  const safeName=fileName.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+  viewer.document.open();
+  viewer.document.write('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+safeName+'</title><style>*{box-sizing:border-box}body{margin:0;background:#e9edf3;color:#10233f;font:14px Arial,sans-serif}.toolbar{position:sticky;top:0;z-index:5;background:#10233f;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;color:#fff}.toolbar strong{font-size:14px}.download{background:#b8862b;color:white;padding:12px 16px;border-radius:8px;text-decoration:none;font-weight:bold;white-space:nowrap}#status{padding:14px;text-align:center;color:#10233f}#pages{max-width:900px;margin:0 auto;padding:10px}canvas{display:block;width:100%;height:auto;margin:0 auto 14px;background:white;box-shadow:0 2px 9px #0002}.fallback{display:block;margin:12px auto;text-align:center;color:#10233f}</style></head><body><div class="toolbar"><strong>RAHI ELITE — Voucher PDF</strong><a class="download" href="'+pdfUrl+'" download="'+safeName+'">Download PDF</a></div><div id="status">Opening voucher PDF…</div><div id="pages"></div><a class="fallback" href="'+pdfUrl+'" target="_blank">If PDF is not visible, open the original PDF</a><script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"><\/script><script>(async function(){const status=document.getElementById("status"),pages=document.getElementById("pages");try{if(!window.pdfjsLib)throw new Error("PDF preview library could not load");pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";const pdf=await pdfjsLib.getDocument("'+pdfUrl+'").promise;status.textContent="Voucher PDF — "+pdf.numPages+" page(s)";for(let n=1;n<=pdf.numPages;n++){const page=await pdf.getPage(n),viewport=page.getViewport({scale:1.35}),canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");canvas.width=viewport.width;canvas.height=viewport.height;pages.appendChild(canvas);await page.render({canvasContext:ctx,viewport:viewport}).promise;}}catch(e){status.textContent="Preview could not load. Use Download PDF above to save the original file.";}})();<\/script></body></html>');
+  viewer.document.close();
+  message('Voucher PDF opened in a new page. Use Download PDF at the top to save it.');
+ }catch(err){
+  if(viewer&&!viewer.closed)viewer.document.body.innerHTML='<p style="padding:20px">PDF could not be prepared: '+String(err?.message||err)+'</p>';
+  message('PDF could not be opened: '+(err?.message||err),true);
+ }
 }
 
 /* BOOKINGS */
