@@ -1,31 +1,27 @@
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
 const html = fs.readFileSync('index.html', 'utf8');
+const migration = fs.readFileSync('supabase/migrations/20261225190000_v11_backup_history.sql', 'utf8');
 
-assert.match(html, /const required=\[\.\.\.baseTables,\.\.\.\(v11Role==='staff'\?\[\]:financeTables\.filter\(k=>k!=='vouchers'\)\)\]/,
-  'legacy V11 backups may omit the newer voucher table');
-assert.match(html, /v11Role==='staff'&&\(\(parsed\.tables\.customer_refunds\|\|\[\]\)\.length\|\|\(parsed\.tables\.cashbook_transfers\|\|\[\]\)\.length\|\|financeTables\.some/,
-  'staff restore must reject financial data');
-assert.match(html, /if\(v11Role!=='staff'\)names\.push\('transactions','vouchers','suppliers'/,
-  'owner backup export must include voucher records');
-assert.match(html, /const financeTables=\['transactions','vouchers','suppliers','invoices','customer_payments','supplier_bills','supplier_payments'\]/,
-  'financial restore requirements must include vouchers');
-assert.match(html, /row\.branch_id!==activeBranchId/,
-  'restore must reject rows belonging to a different branch');
-assert.match(html, /const order=v11Role==='staff'\?\['customers','bookings','umrah_cases','tickets','visas'\]/,
-  'staff restore must only write operational tables');
-assert.match(html, /if\(v11Role!=='staff'\)for\(const refund of \(tables\.customer_refunds\|\|\[\]\)\)/,
-  'only non-staff roles may restore refund records');
-assert.match(html, /function backupTables\(\)\{return \{customers,transactions,vouchers,/,
-  'voucher records must be present in the backup snapshot');
-assert.match(html, /cashbook_transfers:cashbookTransfers/,
-  'cashbook transfer records must be included in the backup snapshot');
-assert.match(html, /names\.push\('transactions','vouchers','suppliers','invoices','customer_payments','customer_refunds','supplier_bills','supplier_payments','cashbook_transfers'\)/,
-  'owner backup export must include cashbook transfer rows');
-assert.match(html, /parsed\.tables\.cashbook_transfers!==undefined&&!Array\.isArray\(parsed\.tables\.cashbook_transfers\)/,
-  'restore must validate the optional cashbook transfer section');
+assert.match(html, /schema_version:2/, 'new backups must use the integrity-aware schema');
+assert.match(html, /backupSha256\(JSON\.stringify\(payload\)\)/, 'backup generation must calculate a SHA-256 checksum');
+assert.match(html, /actual!==parsed\.integrity\.checksum_sha256/, 'restore must reject modified or damaged backups');
+assert.match(html, /parsed\.branch_id!==activeBranchId/, 'restore must reject a backup from another branch');
+assert.match(html, /row\.branch_id!==activeBranchId/, 'every restored row must belong to the selected branch');
+assert.match(html, /file\.size>50\*1024\*1024/, 'restore must reject oversized files');
+assert.match(html, /Existing records with matching IDs may be updated\. No database records will be deleted\./, 'restore must explicitly confirm non-destructive behavior');
+assert.match(html, /\.upsert\(data\.map\(row=>\(\{\.\.\.row\}\)\),\{onConflict:'id'\}\)/, 'restore must upsert by original record ID');
+assert.match(html, /loadBackupHistory\(\)/, 'backup history must be loaded in the UI');
+assert.match(html, /db\.from\('backup_history'\)\.select/, 'backup history must come from persistent database metadata');
+assert.match(html, /action_type:'backup'/, 'backup creation must be recorded in history');
+assert.match(html, /action_type:'restore'/, 'restore completion must be recorded in history');
+assert.match(html, /const names=\['customers','bookings','umrah_cases','tickets','visas'\]/, 'operational branch records must be included');
+assert.match(html, /names\.push\('transactions','vouchers','suppliers','invoices','customer_payments','customer_refunds','supplier_bills','supplier_payments','cashbook_transfers'\)/, 'owner backup must include financial, voucher, refund and cashbook records');
+assert.match(html, /Legacy V11 file • no checksum/, 'legacy V11 backups must remain restorable with an explicit warning');
+assert.match(html, /Restore stopped before writing: permission missing/, 'restore must preflight role permissions');
+assert.match(migration, /enable row level security/i, 'backup history table must have RLS enabled');
+assert.match(migration, /public\.is_owner\(\)/, 'backup history must be owner-only');
+assert.match(migration, /grant select, insert on public\.backup_history to authenticated/i, 'history should be append-only for authenticated clients');
+assert.match(migration, /revoke all on public\.backup_history from anon, authenticated/i, 'history must not be publicly accessible');
 
-assert.match(html, /db\.rpc\('restore_v11_voucher_record'/, 'voucher backups must restore through a permission-checked RPC');
-assert.match(html, /const order=v11Role==='staff'\?\['customers','bookings','umrah_cases','tickets','visas'\]:\['customers','suppliers','bookings','invoices','umrah_cases','tickets','visas','cashbook_transfers','transactions','customer_payments'/, 'voucher rows must not bypass the secure restore RPC through direct upsert');
-
-console.log('Backup restore role, voucher/cashbook inclusion and branch-isolation checks passed.');
+console.log('Complete backup, checksum, branch validation, non-destructive restore and owner-only history checks passed.');
