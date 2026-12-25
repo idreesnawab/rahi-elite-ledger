@@ -101,3 +101,5 @@ jobs:
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/branch_transfer_restore.sql
       - name: Test refund, payment idempotency and branch transfers
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/refund_accounting.sql
+
+# Revalidate complete backup, branch transfer restore and history controls.
