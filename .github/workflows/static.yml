@@ -64,3 +64,5 @@ jobs:
 # Deployment trigger: publish customer refund management UI after development validation.
 
 # Deployment trigger: publish direct voucher PDF download after source update.
+
+# Deployment trigger: open generated voucher PDF in viewer with save option.
