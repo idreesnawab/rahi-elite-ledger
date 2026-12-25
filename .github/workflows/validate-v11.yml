@@ -95,5 +95,9 @@ jobs:
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225190000_v11_backup_history.sql
       - name: Verify backup history RLS and append-only grants
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/backup_history.sql
+      - name: Apply owner-checked branch transfer restore RPC
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225191000_v11_branch_transfer_restore.sql
+      - name: Verify branch transfer restore RPC security
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/branch_transfer_restore.sql
       - name: Test refund, payment idempotency and branch transfers
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/refund_accounting.sql
