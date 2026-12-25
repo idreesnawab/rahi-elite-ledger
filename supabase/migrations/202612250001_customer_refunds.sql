@@ -207,7 +207,6 @@ create unique index if not exists customer_payments_idempotency_key_uidx
   on public.customer_payments(idempotency_key)
   where idempotency_key is not null;
 
-drop function if exists public.receive_customer_payment(uuid,numeric,date,text,text,text);
 create or replace function public.receive_customer_payment(
   p_invoice_id uuid,
   p_amount numeric,
