@@ -4,11 +4,11 @@ const html = fs.readFileSync('index.html', 'utf8');
 
 assert.match(html, /const required=\[\.\.\.baseTables,\.\.\.\(v11Role==='staff'\?\[\]:financeTables\.filter\(k=>k!=='vouchers'\)\)\]/,
   'legacy V11 backups may omit the newer voucher table');
-assert.match(html, /v11Role==='staff'&&\(\(parsed\.tables\.customer_refunds\|\|\[\]\)\.length\|\|financeTables\.some/,
+assert.match(html, /v11Role==='staff'&&\(\(parsed\.tables\.customer_refunds\|\|\[\]\)\.length\|\|\(parsed\.tables\.cashbook_transfers\|\|\[\]\)\.length\|\|financeTables\.some/,
   'staff restore must reject financial data');
 assert.match(html, /if\(v11Role!=='staff'\)names\.push\('transactions','vouchers','suppliers'/,
   'owner backup export must include voucher records');
-assert.match(html, /const financeTables=\['transactions','vouchers','suppliers','invoices','customer_payments','customer_refunds','supplier_bills','supplier_payments','cashbook_transfers'\]/,
+assert.match(html, /const financeTables=\['transactions','vouchers','suppliers','invoices','customer_payments','supplier_bills','supplier_payments'\]/,
   'financial restore requirements must include vouchers');
 assert.match(html, /row\.branch_id!==activeBranchId/,
   'restore must reject rows belonging to a different branch');
