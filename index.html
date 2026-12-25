@@ -65,8 +65,17 @@ input,select,textarea{width:100%;padding:11px 12px;border:1px solid #d5dce5;bord
 @media(orientation:landscape) and (max-height:520px) and (max-width:900px){.sidebar{position:sticky}.login-wrap{margin:10px auto}}
 
 @media print{.sidebar,header,.no-print,button,.backup-box,.report-toolbar{display:none!important}.shell{display:block;margin:0;padding:0}.panel{box-shadow:none;border:0}.hidden{display:none!important}body{background:#fff}}
+
+.print-brand-header{display:none}
+@media print{
+ .print-brand-header{display:flex!important;align-items:center;gap:12px;border-bottom:2px solid #b8862b;padding:0 0 10px;margin:0 0 14px;color:#10233f;font-family:Arial,sans-serif}
+ .print-brand-header img{width:66px;height:52px;object-fit:contain;flex:none}
+ .print-brand-header strong{display:block;font-size:17px;letter-spacing:.5px;margin-bottom:5px}
+ .print-brand-header span{display:block;font-size:9px;color:#536174}
+}
 </style></head>
 <body>
+<div class="print-brand-header"><img src="rahi-elite-logo.svg" alt="RAHI ELITE logo"><div><strong>RAHI ELITE TRAVEL AGENCY</strong><span>03036520008 | 03496520004 · 2nd Floor, Makkah Tower, Main Bazar, Timergara, Lower Dir</span></div></div>
 <header><div class="brand"><div class="brandmark"><img src="rahi-elite-logo.svg" alt="RAHI ELITE TRAVEL AGENCY" /></div><div><h1>RAHI ELITE TRAVEL AGENCY</h1><p>LEDGER & MANAGEMENT • V11 MULTI-BRANCH</p></div></div></header>
 <section id="loginPanel" class="login-wrap"><div class="panel"><div class="login-brand"><div class="brandmark"><img src="rahi-elite-logo.svg" alt="RAHI ELITE TRAVEL AGENCY" /></div><h2>Owner Login</h2><p class="muted">Secure agency management portal</p></div><label>Email</label><input id="email" type="email" autocomplete="username" placeholder="Owner email"><label>Password</label><input id="password" type="password" autocomplete="current-password" placeholder="Password"><button class="gold" style="width:100%" onclick="login()">Sign In</button><div id="loginMsg"></div></div></section>
 <div id="app" class="shell hidden">
@@ -627,7 +636,7 @@ function renderVouchers(){
  $('voucherPaymentCount').textContent=counts['Payment Voucher'];$('voucherReceiptCount').textContent=counts['Receipt Voucher'];$('voucherJournalCount').textContent=counts['Journal Voucher'];$('voucherExpenseCount').textContent=counts['Expense Voucher'];
  $('vouchersBody').innerHTML=rows.map(v=>'<tr><td><b>'+esc(v.voucher_no)+'</b></td><td>'+esc(v.voucher_date)+'</td><td>'+esc(v.voucher_type)+'</td><td>'+esc(v.party_name||'—')+'</td><td>'+esc(v.narration)+'</td><td>'+esc(v.currency||'PKR')+' '+money(v.amount)+'</td><td><div class="actions"><button class="light" onclick="printVoucher(\''+v.id+'\')">Create PDF</button></div></td></tr>').join('')||'<tr><td colspan="7">No vouchers found.</td></tr>';
 }
-async function printVoucher(id){
+async async function printVoucher(id){
  const v=vouchers.find(x=>x.id===id);if(!v)return;
  if(!window.jspdf?.jsPDF)return message('PDF library is unavailable. Check internet and try again.',true);
  const viewer=window.open('about:blank','_blank');
@@ -635,6 +644,11 @@ async function printVoucher(id){
  try{
   const {jsPDF}=window.jspdf,doc=new jsPDF({unit:'mm',format:'a4'});
   const branch=v11Branches.find(x=>x.id===activeBranchId),pageW=210,margin=18;
+  try{
+   const logoImage=new Image();
+   const logoLoaded=await new Promise(resolve=>{logoImage.onload=()=>resolve(true);logoImage.onerror=()=>resolve(false);logoImage.src=new URL('rahi-elite-logo.svg',document.baseURI).href;});
+   if(logoLoaded){const logoCanvas=document.createElement('canvas');logoCanvas.width=logoImage.naturalWidth||360;logoCanvas.height=logoImage.naturalHeight||244;const logoContext=logoCanvas.getContext('2d');logoContext.drawImage(logoImage,0,0,logoCanvas.width,logoCanvas.height);doc.addImage(logoCanvas.toDataURL('image/jpeg',.92),'JPEG',margin,5,25,17);}
+  }catch(_logoError){/* Keep the voucher printable if the optional logo cannot load. */}
   const navy=[16,35,63],gold=[184,134,43],ink=[35,45,60],muted=[105,116,132];
   doc.setFillColor(...navy);doc.rect(0,0,pageW,39,'F');
   doc.setDrawColor(...gold);doc.setLineWidth(1.5);doc.line(0,40,pageW,40);
