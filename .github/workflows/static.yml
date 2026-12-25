@@ -90,3 +90,5 @@ jobs:
 # Deployment trigger: publish owner branch management, branch-specific roles, permissions and branch-wise reports after validated V11 checks.
 
 # Deployment trigger: publish validated mobile responsive navigation, forms, invoices and backup download improvements.
+
+# Deployment trigger: publish validated desktop responsive workspace, complete sidebar, reports, printing and keyboard shortcuts.
