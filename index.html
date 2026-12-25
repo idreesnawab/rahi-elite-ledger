@@ -305,8 +305,50 @@ function printReports(){renderReports();window.print();}
 function backupTables(){return {customers,transactions,bookings,suppliers,invoices,customer_payments:payments,customer_refunds:customerRefunds,supplier_bills:supplierBills,supplier_payments:supplierPayments};}
 function renderBackupCounts(){$('bkCustomers').textContent=customers.length;$('bkTransactions').textContent=transactions.length;$('bkBookings').textContent=bookings.length;$('bkInvoices').textContent=invoices.length;$('bkRefunds').textContent=customerRefunds.length;$('bkSuppliers').textContent=suppliers.length;$('bkSupplierRecords').textContent=supplierBills.length+' / '+supplierPayments.length;}
 async function downloadBackup(){if(!activeBranchId)return message('Select a branch first.',true);const names=['customers','bookings','umrah_cases','tickets','visas'];if(v11Role!=='staff')names.push('transactions','suppliers','invoices','customer_payments','customer_refunds','supplier_bills','supplier_payments');const results=await Promise.all(names.map(name=>db.from(name).select('*').eq('branch_id',activeBranchId)));const failed=results.findIndex(r=>r.error);if(failed>=0)return message('Backup stopped: '+names[failed]+' • '+results[failed].error.message,true);const tables={};names.forEach((name,i)=>tables[name]=results[i].data||[]);const payload={app:'RAHI ELITE LEDGER',version:11,backup_type:'branch-data-v11',branch_id:activeBranchId,branch_name:v11Branches.find(b=>b.id===activeBranchId)?.branch_name||'',created_at:new Date().toISOString(),tables};const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='RAHI_ELITE_V11_'+activeBranchId+'_'+today()+'.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);message('Branch backup downloaded. Store it securely outside this device.');}
-$('backupFile').addEventListener('change',async e=>{restorePayload=null;$('restoreBtn').disabled=true;$('backupPreview').textContent='Reading backup...';const file=e.target.files?.[0];if(!file){$('backupPreview').textContent='No backup file selected.';return;}try{const parsed=JSON.parse(await file.text()),required=['customers','bookings','umrah_cases','tickets','visas','transactions','suppliers','invoices','customer_payments','supplier_bills','supplier_payments'];if(parsed.app!=='RAHI ELITE LEDGER'||parsed.version!==11||parsed.backup_type!=='branch-data-v11'||parsed.branch_id!==activeBranchId||!parsed.tables||!required.every(k=>Array.isArray(parsed.tables[k])))throw new Error('This V11 backup is invalid or belongs to a different branch.');restorePayload=parsed;$('backupPreview').textContent='Valid backup • '+(parsed.created_at||'Unknown date')+' • '+required.reduce((n,k)=>n+parsed.tables[k].length,0)+(Array.isArray(parsed.tables.customer_refunds)?parsed.tables.customer_refunds.length:0)+' records across '+(required.length+(Array.isArray(parsed.tables.customer_refunds)?1:0))+' tables. Refund records are restored through the secure refund restore function. Restore will not delete existing records.';$('restoreBtn').disabled=false;}catch(err){$('backupPreview').textContent=err.message;message(err.message,true);}});
-async function restoreBackup(){if(!restorePayload)return;if(!confirm('Restore this backup? Existing records with matching IDs may be updated. No database records will be deleted. Continue?'))return;const tables=restorePayload.tables,order=['customers','suppliers','bookings','invoices','umrah_cases','tickets','visas','transactions','customer_payments','supplier_bills','supplier_payments'];$('restoreBtn').disabled=true;let done=0,failures=[];for(const table of order){const data=tables[table]||[];if(!data.length)continue;const clean=data.map(row=>({...row}));const {error}=await db.from(table).upsert(clean,{onConflict:'id'});if(error)failures.push(table+': '+error.message);else done+=clean.length;}for(const refund of (tables.customer_refunds||[])){const {error}=await db.rpc('restore_customer_refund_record',{p_record:refund});if(error)failures.push('customer_refunds: '+error.message);else done++;}await refreshAll();$('restoreBtn').disabled=false;if(failures.length){message(`Restore partially completed: ${done} records processed. Errors: ${failures.join(' | ')}`,true);}else message(`Restore completed: ${done} records added or updated. Existing unrelated records were kept.`);}
+$('backupFile').addEventListener('change',async e=>{
+ restorePayload=null;$('restoreBtn').disabled=true;$('backupPreview').textContent='Reading backup...';
+ const file=e.target.files?.[0];if(!file){$('backupPreview').textContent='No backup file selected.';return;}
+ try{
+  const parsed=JSON.parse(await file.text());
+  const baseTables=['customers','bookings','umrah_cases','tickets','visas'];
+  const financeTables=['transactions','suppliers','invoices','customer_payments','supplier_bills','supplier_payments'];
+  const required=[...baseTables,...(v11Role==='staff'?[]:financeTables)];
+  if(parsed.app!=='RAHI ELITE LEDGER'||parsed.version!==11||parsed.backup_type!=='branch-data-v11'||parsed.branch_id!==activeBranchId||!parsed.tables||!required.every(k=>Array.isArray(parsed.tables[k])))throw new Error('This V11 backup is invalid, incomplete for your role, or belongs to a different branch.');
+  if(parsed.tables.customer_refunds!==undefined&&!Array.isArray(parsed.tables.customer_refunds))throw new Error('The customer refund section in this backup is invalid.');
+  if(v11Role==='staff'&&((parsed.tables.customer_refunds||[]).length||financeTables.some(k=>Array.isArray(parsed.tables[k])&&parsed.tables[k].length)))throw new Error('Staff backups cannot contain financial records.');
+  const allTables=[...required,...(Array.isArray(parsed.tables.customer_refunds)?['customer_refunds']:[])];
+  for(const table of allTables){
+   for(const row of parsed.tables[table]){
+    if(!row||typeof row!=='object'||Array.isArray(row)||typeof row.id!=='string'||row.branch_id!==activeBranchId)throw new Error('Backup contains an invalid record or a record from another branch ('+table+').');
+   }
+  }
+  restorePayload=parsed;
+  const total=allTables.reduce((n,k)=>n+parsed.tables[k].length,0);
+  $('backupPreview').textContent='Valid backup • '+(parsed.created_at||'Unknown date')+' • '+total+' records across '+allTables.length+' tables. All records belong to the selected branch. Restore will not delete existing records.';
+  $('restoreBtn').disabled=false;
+ }catch(err){$('backupPreview').textContent=err.message;message(err.message,true);}
+});
+async function restoreBackup(){
+ if(!restorePayload)return;
+ if(restorePayload.branch_id!==activeBranchId)return message('Select the original backup branch before restoring.',true);
+ if(!confirm('Restore this backup? Existing records with matching IDs may be updated. No database records will be deleted. Continue?'))return;
+ const tables=restorePayload.tables;
+ const order=v11Role==='staff'?['customers','bookings','umrah_cases','tickets','visas']:['customers','suppliers','bookings','invoices','umrah_cases','tickets','visas','transactions','customer_payments','supplier_bills','supplier_payments'];
+ $('restoreBtn').disabled=true;let done=0,failures=[];
+ for(const table of order){
+  const data=tables[table]||[];if(!data.length)continue;
+  const clean=data.map(row=>({...row}));
+  const {error}=await db.from(table).upsert(clean,{onConflict:'id'});
+  if(error)failures.push(table+': '+error.message);else done+=clean.length;
+ }
+ if(v11Role!=='staff')for(const refund of (tables.customer_refunds||[])){
+  const {error}=await db.rpc('restore_customer_refund_record',{p_record:refund});
+  if(error)failures.push('customer_refunds: '+error.message);else done++;
+ }
+ await refreshAll();$('restoreBtn').disabled=false;
+ if(failures.length)message(`Restore partially completed: ${done} records processed. Errors: ${failures.join(' | ')}`,true);
+ else message(`Restore completed: ${done} records added or updated. Existing unrelated records were kept.`);
+}
 
 /* BOOT */
 (function initReports(){applyReportPeriod();})();

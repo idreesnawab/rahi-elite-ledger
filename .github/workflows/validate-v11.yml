@@ -21,6 +21,8 @@ jobs:
         run: |
           node -e "const fs=require('fs');const html=fs.readFileSync('index.html','utf8');const match=html.match(/<script>([\\s\\S]*?)<\\/script>\\s*<\\/body>/i);if(!match)throw new Error('Inline application script not found');fs.writeFileSync('/tmp/rahi-app.js',match[1]);"
           node --check /tmp/rahi-app.js
+      - name: Verify role-aware backup restore safeguards
+        run: node supabase/tests/backup_restore_static.js
 
   migration:
     runs-on: ubuntu-latest
