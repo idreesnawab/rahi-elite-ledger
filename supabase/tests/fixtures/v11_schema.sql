@@ -27,8 +27,8 @@ create table public.customer_payments(
 create table public.branch_transfers(
  id uuid primary key default gen_random_uuid(), from_branch_id uuid, to_branch_id uuid,
  amount numeric(14,2), currency text, transfer_date date,
- status text check(status in ('pending','approved','rejected','completed','cancelled')),
- notes text, requested_by uuid, approved_by uuid, completed_by uuid, updated_at timestamptz default now()
+ status text not null default 'pending' check(status in ('pending','approved','rejected','completed','cancelled')),
+ notes text, requested_by uuid, approved_by uuid, completed_by uuid, created_at timestamptz not null default now(), updated_at timestamptz not null default now()
 );
 
 create or replace function public.receive_customer_payment(uuid,numeric,date,text,text,text) returns jsonb language sql as $legacy$ select '{}'::jsonb $legacy$;
