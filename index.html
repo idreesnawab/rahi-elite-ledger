@@ -686,7 +686,7 @@ async function restoreBackup(){
  if(restorePayload.branch_id!==activeBranchId)return message('Select the original backup branch before restoring.',true);
  if(!confirm('Restore this backup? Existing records with matching IDs may be updated. No database records will be deleted. Continue?'))return;
  const tables=restorePayload.tables;
- const order=v11Role==='staff'?['customers','bookings','umrah_cases','tickets','visas']:['customers','suppliers','bookings','invoices','umrah_cases','tickets','visas','transactions','customer_payments','supplier_bills','supplier_payments','cashbook_transfers'];
+ const order=v11Role==='staff'?['customers','bookings','umrah_cases','tickets','visas']:['customers','suppliers','bookings','invoices','umrah_cases','tickets','visas','cashbook_transfers','transactions','customer_payments','supplier_bills','supplier_payments'];
  $('restoreBtn').disabled=true;let done=0,failures=[];
  for(const table of order){
   const data=tables[table]||[];if(!data.length)continue;
