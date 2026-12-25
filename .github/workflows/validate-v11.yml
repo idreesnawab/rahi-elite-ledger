@@ -5,6 +5,7 @@ on:
     branches:
       - v11-audit-fixes
       - v11-development
+      - v11-final-audit-fixes-2026-12-26
       - uat/final-acceptance-2026-12-26
   pull_request:
     branches:
@@ -120,5 +121,9 @@ jobs:
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/branch_transfer_validation.sql
       - name: Revoke anonymous execution from SECURITY DEFINER functions
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225212000_v11_restrict_anon_security_definer.sql
+      - name: Apply final cashbook permission and foreign-key index audit fix
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226210000_v11_final_audit_cashbook_permissions_indexes.sql
+      - name: Verify final cashbook permission and foreign-key index fix
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/final_audit_cashbook_permissions_indexes.sql
       - name: Final public schema security gate
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/security_final_audit.sql
