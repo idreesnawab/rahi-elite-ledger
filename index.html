@@ -386,7 +386,6 @@ function renderVouchers(){
 async function printVoucher(id){
  const v=vouchers.find(x=>x.id===id);if(!v)return;
  if(!window.jspdf?.jsPDF)return message('PDF library is unavailable. Check internet and try again.',true);
- const viewer=window.open('about:blank','_blank');
  try{
   const {jsPDF}=window.jspdf,doc=new jsPDF({unit:'mm',format:'a4'});
   const branch=v11Branches.find(x=>x.id===activeBranchId),pageW=210,margin=18;
@@ -426,21 +425,10 @@ async function printVoucher(id){
   doc.setDrawColor(90,90,90);doc.setLineWidth(.35);
   const sigW=48;[['Prepared By',margin],['Checked By',margin+sigW+13],['Authorized Signature',margin+2*(sigW+13)]].forEach(([label,x])=>{doc.line(x,y,x+sigW,y);doc.setTextColor(...muted);doc.setFontSize(8);doc.text(label,x+sigW/2,y+6,{align:'center'});});
   doc.setTextColor(...muted);doc.setFontSize(8);doc.text(String(branch?.branch_name||'RAHI ELITE'),pageW/2,287,{align:'center'});
-  const pdfBlob=doc.output('blob');
-  const pdfUrl=URL.createObjectURL(pdfBlob);
   const fileName=String(v.voucher_no||'RAHI-ELITE-Voucher').replace(/[^a-z0-9_-]/gi,'_')+'.pdf';
-  if(viewer&&!viewer.closed){
-   viewer.document.open();
-   viewer.document.write('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+fileName+'</title><style>body{margin:0;font:15px Arial;background:#eef1f5;color:#10233f}.bar{position:sticky;top:0;background:#10233f;padding:12px;display:flex;gap:10px;justify-content:center;z-index:2}.bar a{background:#b8862b;color:#fff;text-decoration:none;font-weight:bold;padding:12px 18px;border-radius:7px}.bar button{background:#fff;color:#10233f;border:0;border-radius:7px;padding:12px 18px;font-weight:bold}iframe{display:block;width:100%;height:calc(100vh - 60px);border:0;background:#fff}</style></head><body><div class="bar"><a id="downloadPdf" href="'+pdfUrl+'" download="'+fileName+'">Download / Save PDF</a><button onclick="document.getElementById(\'pdfFrame\').requestFullscreen?.()">Full Screen</button></div><iframe id="pdfFrame" src="'+pdfUrl+'"></iframe></body></html>');
-   viewer.document.close();
-   message('PDF created. Tap Download / Save PDF at the top of the opened page.');
-  }else{
-   const link=document.createElement('a');
-   link.href=pdfUrl;link.download=fileName;
-   document.body.appendChild(link);link.click();link.remove();
-   message('PDF created. Check your downloads.');
-  }
- }catch(err){if(viewer&&!viewer.closed)viewer.close();message('PDF could not be created: '+(err?.message||err),true);}
+  doc.save(fileName);
+  message('Voucher PDF is being downloaded. Open it from your phone Downloads folder.');
+ }catch(err){message('PDF could not be saved: '+(err?.message||err),true);}
 }
 
 /* BOOKINGS */
