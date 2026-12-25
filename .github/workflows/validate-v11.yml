@@ -87,5 +87,7 @@ jobs:
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225155119_v11_cashbook_transaction_read_permission.sql
       - name: Verify cashbook schema, RPC grants and RLS
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/cashbook_management.sql
+      - name: Sync receipt and voucher payment methods into cashbook
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225155355_v11_cashbook_payment_method_account_sync.sql
       - name: Test refund, payment idempotency and branch transfers
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/refund_accounting.sql
