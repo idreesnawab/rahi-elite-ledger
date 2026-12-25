@@ -381,7 +381,7 @@ function renderVouchers(){
  const counts={'Payment Voucher':0,'Receipt Voucher':0,'Journal Voucher':0,'Expense Voucher':0};
  vouchers.forEach(v=>{if(counts[v.voucher_type]!==undefined)counts[v.voucher_type]++;});
  $('voucherPaymentCount').textContent=counts['Payment Voucher'];$('voucherReceiptCount').textContent=counts['Receipt Voucher'];$('voucherJournalCount').textContent=counts['Journal Voucher'];$('voucherExpenseCount').textContent=counts['Expense Voucher'];
- $('vouchersBody').innerHTML=rows.map(v=>'<tr><td><b>'+esc(v.voucher_no)+'</b></td><td>'+esc(v.voucher_date)+'</td><td>'+esc(v.voucher_type)+'</td><td>'+esc(v.party_name||'—')+'</td><td>'+esc(v.narration)+'</td><td>'+esc(v.currency||'PKR')+' '+money(v.amount)+'</td><td><div class="actions"><button class="light" onclick="printVoucher(\''+v.id+'\')">Print / PDF</button></div></td></tr>').join('')||'<tr><td colspan="7">No vouchers found.</td></tr>';
+ $('vouchersBody').innerHTML=rows.map(v=>'<tr><td><b>'+esc(v.voucher_no)+'</b></td><td>'+esc(v.voucher_date)+'</td><td>'+esc(v.voucher_type)+'</td><td>'+esc(v.party_name||'—')+'</td><td>'+esc(v.narration)+'</td><td>'+esc(v.currency||'PKR')+' '+money(v.amount)+'</td><td><div class="actions"><button class="light" onclick="printVoucher(\''+v.id+'\')">Download PDF</button></div></td></tr>').join('')||'<tr><td colspan="7">No vouchers found.</td></tr>';
 }
 async function printVoucher(id){
  const v=vouchers.find(x=>x.id===id);if(!v)return;
