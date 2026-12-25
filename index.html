@@ -855,6 +855,64 @@ function applyReportPeriod(){const p=$('reportPeriod').value,t=today();if(p==='t
 let reportExportRows=[],reportDatesInitialized=false;
 function reportInRange(date){const d=String(date||'').slice(0,10),from=$('reportFrom').value,to=$('reportTo').value;return (!from||d>=from)&&(!to||d<=to);}
 function reportCurrencyOk(currency){const selected=$('reportCurrency').value;return selected==='ALL'||(currency||'PKR')===selected;}
+/* READ-ONLY ACCOUNTING RECONCILIATION */
+let reconciliationExportRows=[];
+function reconTable(headers,rows){return '<div class="tablewrap"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v??'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';}
+function reconMoney(cur,n){return cur+' '+money(Number(n||0));}
+function runAccountingReconciliation(){
+ if(!$('reconciliationTab'))return;
+ if(!$('reconFrom').value)$('reconFrom').value=monthStart();
+ if(!$('reconTo').value)$('reconTo').value=today();
+ const from=$('reconFrom').value,to=$('reconTo').value,sel=$('reconCurrency').value,curs=sel==='ALL'?['PKR','SAR','USD']:[sel];
+ const inRange=d=>{const v=String(d||'').slice(0,10);return (!from||v>=from)&&(!to||v<=to);};
+ const curOk=x=>curs.includes(x||'PKR'),sum=(a,k='amount')=>a.reduce((n,x)=>n+Number(x[k]||0),0);
+ const tx=transactions.filter(t=>inRange(t.transaction_date||t.created_at)&&curOk(t.currency));
+ const operating=tx.filter(t=>t.category!=='Cash/Bank Transfer'&&t.category!=='Branch Transfer'&&!t.cashbook_transfer_id);
+ const inc=operating.filter(t=>String(t.type).toLowerCase()==='income'),exp=operating.filter(t=>String(t.type).toLowerCase()==='expense');
+ $('reconSummary').innerHTML='<div class="grid">'+curs.map(c=>{const a=sum(inc.filter(x=>(x.currency||'PKR')===c)),b=sum(exp.filter(x=>(x.currency||'PKR')===c)),n=a-b;return '<div class="stat"><small>'+c+' • Income</small><strong>'+reconMoney(c,a)+'</strong><small>Expenses: '+reconMoney(c,b)+'</small><small>'+(n>=0?'Net Profit: ':'Net Loss: ')+reconMoney(c,Math.abs(n))+'</small></div>';}).join('')+'</div>';
+ $('reconProfit').innerHTML=reconTable(['Currency','Income Entries','Total Income','Expense Entries','Total Expenses','Net Profit / Loss'],curs.map(c=>{const a=inc.filter(x=>(x.currency||'PKR')===c),b=exp.filter(x=>(x.currency||'PKR')===c),n=sum(a)-sum(b);return [c,a.length,reconMoney(c,sum(a)),b.length,reconMoney(c,sum(b)),(n<0?'Loss ':'Profit ')+reconMoney(c,Math.abs(n))];}));
+ const issues=[],groups=new Map();
+ transactions.filter(t=>t.cashbook_transfer_id&&curOk(t.currency)).forEach(t=>{const a=groups.get(t.cashbook_transfer_id)||[];a.push(t);groups.set(t.cashbook_transfer_id,a);});
+ groups.forEach((a,id)=>{const i=a.filter(x=>String(x.type).toLowerCase()==='income'),o=a.filter(x=>String(x.type).toLowerCase()==='expense');if(!(a.length===2&&i.length===1&&o.length===1&&Math.abs(Number(i[0].amount)-Number(o[0].amount))<.01&&(i[0].currency||'PKR')===(o[0].currency||'PKR')))issues.push(['Cash/Bank Transfer',id,'Expected one matching Income and Expense pair; found '+a.length+' rows.']);});
+ const txLinks=new Map();
+ vouchers.forEach(v=>{if(v.transaction_id){const a=txLinks.get(v.transaction_id)||[];a.push(v);txLinks.set(v.transaction_id,a);}});
+ txLinks.forEach((a,id)=>{if(a.length>1)issues.push(['Voucher Link',id,'Multiple vouchers reference one transaction.']);});
+ vouchers.filter(v=>curOk(v.currency)).forEach(v=>{
+  if(v.voucher_type==='Journal Voucher'){
+   if(!String(v.debit_account||'').trim()||!String(v.credit_account||'').trim()||String(v.debit_account).trim().toLowerCase()===String(v.credit_account).trim().toLowerCase()||Number(v.amount)<=0)issues.push(['Journal Voucher',v.voucher_no||v.id,'Debit/credit accounts must be different and amount positive.']);
+  }else{
+   const t=transactions.find(x=>x.id===v.transaction_id),type=v.voucher_type==='Receipt Voucher'?'income':'expense';
+   if(!t)issues.push(['Voucher Link',v.voucher_no||v.id,'Missing linked transaction.']);
+   else if(Math.abs(Number(t.amount)-Number(v.amount))>=.01||(t.currency||'PKR')!==(v.currency||'PKR')||String(t.type).toLowerCase()!==type)issues.push(['Voucher Link',v.voucher_no||v.id,'Amount, currency or transaction type mismatch.']);
+  }
+ });
+ const ids=[...new Set([...invoices.map(x=>x.customer_id),...payments.map(x=>x.customer_id),...customerRefunds.map(x=>x.customer_id)].filter(Boolean))],cr=[];
+ ids.forEach(id=>curs.forEach(c=>{const a=invoices.filter(x=>x.customer_id===id&&(x.currency||'PKR')===c),b=payments.filter(x=>x.customer_id===id&&(x.currency||'PKR')===c),r=customerRefunds.filter(x=>x.customer_id===id&&(x.currency||'PKR')===c);if(!a.length&&!b.length&&!r.length)return;const billed=sum(a),received=sum(b),refunded=sum(r),name=customers.find(x=>x.id===id)?.name||'Unknown Customer';cr.push([name,c,reconMoney(c,billed),reconMoney(c,received),reconMoney(c,refunded),reconMoney(c,billed-received+refunded)]);}));
+ $('reconCustomers').innerHTML=cr.length?reconTable(['Customer','Currency','Invoiced','Received','Refunded','Calculated Balance'],cr):'<div class="hint">No customer invoice or payment records found.</div>';
+ const sr=supplierSummaries.filter(x=>curOk(x.currency)).map(x=>[x.supplier_name||suppliers.find(s=>s.id===x.supplier_id)?.name||'Supplier',x.currency||'PKR',reconMoney(x.currency||'PKR',x.total_bills),reconMoney(x.currency||'PKR',x.total_paid),reconMoney(x.currency||'PKR',x.outstanding_balance)]);
+ $('reconSuppliers').innerHTML=sr.length?reconTable(['Supplier','Currency','Total Bills','Total Paid','Outstanding'],sr):'<div class="hint">No supplier ledger balances found.</div>';
+ const cb=[];
+ curs.forEach(c=>['cash','bank'].forEach(type=>{
+  const a=transactions.filter(t=>(t.account_type||'cash')===type&&(t.currency||'PKR')===c),names=[...new Set(a.map(t=>t.account_name||(type==='cash'?'Cash in Hand':'Bank')))];
+  if(!names.length)names.push(type==='cash'?'Cash in Hand':'Bank');
+  names.forEach(name=>{const rows=a.filter(t=>(t.account_name||(type==='cash'?'Cash in Hand':'Bank'))===name);if(!rows.length)return;const i=sum(rows.filter(t=>String(t.type).toLowerCase()==='income')),o=sum(rows.filter(t=>String(t.type).toLowerCase()==='expense'));cb.push([type==='cash'?'Cash':'Bank',name,c,reconMoney(c,i),reconMoney(c,o),reconMoney(c,i-o)]);});
+ }));
+ $('reconCashBank').innerHTML=cb.length?reconTable(['Account Type','Account','Currency','Total In','Total Out','Balance'],cb):'<div class="hint">No cash or bank entries found.</div>';
+ const dupe=new Map();
+ operating.forEach(t=>{const k=[t.transaction_date||'',String(t.type||'').toLowerCase(),Number(t.amount||0).toFixed(2),t.currency||'PKR',t.category||'',String(t.description||'').trim().toLowerCase(),t.account_type||'cash',String(t.account_name||'').trim().toLowerCase()].join('|'),a=dupe.get(k)||[];a.push(t);dupe.set(k,a);});
+ const dr=[];
+ dupe.forEach(a=>{if(a.length>1)dr.push([a.length,a[0].transaction_date||'',a[0].type||'',a[0].currency||'PKR',reconMoney(a[0].currency||'PKR',a[0].amount),a[0].description||'',a.map(x=>String(x.id).slice(0,8)).join(', ')]);});
+ const vd=new Map();
+ vouchers.forEach(v=>{const k=[v.voucher_type,v.voucher_date,v.amount,v.currency,v.party_name||'',v.narration||''].join('|'),a=vd.get(k)||[];a.push(v);vd.set(k,a);});
+ vd.forEach(a=>{if(a.length>1)dr.push([a.length,a[0].voucher_date,a[0].voucher_type,a[0].currency,reconMoney(a[0].currency,a[0].amount),'Possible duplicate voucher: '+(a[0].party_name||'')+' '+(a[0].narration||''),a.map(x=>x.voucher_no||String(x.id).slice(0,8)).join(', ')]);});
+ $('reconDuplicates').innerHTML=dr.length?reconTable(['Matches','Date','Type','Currency','Amount','Description','Record IDs'],dr):'<div class="hint">No possible duplicate entries found in this period.</div>';
+ $('reconDoubleEntry').innerHTML=issues.length?'<div class="notice"><b>'+issues.length+' item(s) need review.</b> No corrections were made.</div>'+reconTable(['Check','Record','Finding'],issues):'<div class="hint">Voucher links and cash/bank transfer pairs passed the available checks. Journal vouchers have distinct debit/credit accounts and equal amounts by design.</div>';
+ $('reconStatus').textContent='Branch: '+(v11Branches.find(b=>b.id===activeBranchId)?.branch_name||'Active Branch')+' • Period: '+(from||'All dates')+' to '+(to||'Today')+' • Income/expense and duplicate candidates use this period. Customer, supplier and cash/bank balances are all-time. • Read-only check completed.';
+ reconciliationExportRows=[['Check','Type','Record','Finding'],...issues.map(x=>['Double Entry',...x]),...dr.map(x=>['Possible Duplicate',...x.slice(1)])];
+}
+function exportReconciliationCsv(){if(!reconciliationExportRows.length)return message('Run reconciliation first.',true);const csv=reconciliationExportRows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n'),blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='RAHI_ELITE_RECONCILIATION_'+today()+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+function printReconciliation(){runAccountingReconciliation();window.print();}
+
 function reportData(){return transactions.filter(t=>{const d=t.transaction_date||t.created_at,c=t.currency||'PKR';return t.category!=='Cash/Bank Transfer'&&t.category!=='Branch Transfer'&&!t.cashbook_transfer_id&&reportInRange(d)&&reportCurrencyOk(c);}).sort((a,b)=>String(b.transaction_date||b.created_at||'').localeCompare(String(a.transaction_date||a.created_at||'')));}
 function reportTable(headers,rows){reportExportRows=[headers,...rows];$('reportHead').innerHTML=headers.map(h=>'<th>'+esc(h)+'</th>').join('');$('reportRows').innerHTML=rows.map(row=>'<tr>'+row.map(v=>'<td>'+esc(v??'—')+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="'+headers.length+'">No records found for this report and date range.</td></tr>';}
 function reportMoney(cur,n){return (cur||'PKR')+' '+money(n);}
