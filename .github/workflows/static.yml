@@ -48,4 +48,4 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
-# Deployment trigger: deploy the validated v11-development source to GitHub Pages.
+# Deployment trigger: deploy the latest validated V11 source, including invoice reconciliation checks.
