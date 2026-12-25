@@ -55,7 +55,7 @@ $$;
 
 do $$
 begin
-  if has_function_privilege('anon','public.receive_customer_payment(uuid,numeric,date,text,text)','EXECUTE') then
+  if has_function_privilege('anon','public.receive_customer_payment(uuid,numeric,date,text,text,text)','EXECUTE') then
     raise exception 'Anonymous access remains on legacy customer payment RPC';
   end if;
   if has_function_privilege('anon','public.receive_customer_payment(uuid,numeric,date,text,text,uuid)','EXECUTE') then
