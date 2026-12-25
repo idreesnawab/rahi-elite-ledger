@@ -61,5 +61,9 @@ jobs:
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225153000_v11_branch_member_granular_permissions.sql
       - name: Verify granular permission schema and anonymous denial
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/granular_permissions.sql
+      - name: Align accounting RPCs with granular member permissions
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225160000_v11_accounting_rpc_member_permissions.sql
+      - name: Verify accounting RPC permission guards
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/granular_permission_rpc.sql
       - name: Test refund, payment idempotency and branch transfers
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/refund_accounting.sql
