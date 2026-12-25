@@ -636,7 +636,7 @@ function renderVouchers(){
  $('voucherPaymentCount').textContent=counts['Payment Voucher'];$('voucherReceiptCount').textContent=counts['Receipt Voucher'];$('voucherJournalCount').textContent=counts['Journal Voucher'];$('voucherExpenseCount').textContent=counts['Expense Voucher'];
  $('vouchersBody').innerHTML=rows.map(v=>'<tr><td><b>'+esc(v.voucher_no)+'</b></td><td>'+esc(v.voucher_date)+'</td><td>'+esc(v.voucher_type)+'</td><td>'+esc(v.party_name||'—')+'</td><td>'+esc(v.narration)+'</td><td>'+esc(v.currency||'PKR')+' '+money(v.amount)+'</td><td><div class="actions"><button class="light" onclick="printVoucher(\''+v.id+'\')">Create PDF</button></div></td></tr>').join('')||'<tr><td colspan="7">No vouchers found.</td></tr>';
 }
-async async function printVoucher(id){
+async function printVoucher(id){
  const v=vouchers.find(x=>x.id===id);if(!v)return;
  if(!window.jspdf?.jsPDF)return message('PDF library is unavailable. Check internet and try again.',true);
  const viewer=window.open('about:blank','_blank');
