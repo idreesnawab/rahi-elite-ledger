@@ -27,9 +27,9 @@ alter table public.umrah_groups add constraint umrah_groups_id_branch_unique uni
 alter table public.umrah_cases add constraint umrah_cases_id_branch_unique unique(id,branch_id);
 alter table public.invoices add constraint invoices_id_branch_unique unique(id,branch_id);
 alter table public.umrah_cases drop constraint if exists umrah_cases_group_id_fkey;
-alter table public.umrah_cases add constraint umrah_cases_group_id_fkey foreign key(group_id,branch_id) references public.umrah_groups(id,branch_id) on delete set null (group_id);
+alter table public.umrah_cases add constraint umrah_cases_group_id_fkey foreign key(group_id,branch_id) references public.umrah_groups(id,branch_id) on delete restrict;
 alter table public.umrah_cases drop constraint if exists umrah_cases_invoice_id_branch_fkey;
-alter table public.umrah_cases add constraint umrah_cases_invoice_id_branch_fkey foreign key(invoice_id,branch_id) references public.invoices(id,branch_id) on delete set null (invoice_id);
+alter table public.umrah_cases add constraint umrah_cases_invoice_id_branch_fkey foreign key(invoice_id,branch_id) references public.invoices(id,branch_id) on delete restrict;
 alter table public.umrah_pilgrims add constraint umrah_pilgrims_case_branch_fkey foreign key(umrah_case_id,branch_id) references public.umrah_cases(id,branch_id) on delete cascade;
 alter table public.umrah_arrangements add constraint umrah_arrangements_case_branch_fkey foreign key(umrah_case_id,branch_id) references public.umrah_cases(id,branch_id) on delete cascade;
 create index if not exists umrah_cases_group_idx on public.umrah_cases(group_id);
