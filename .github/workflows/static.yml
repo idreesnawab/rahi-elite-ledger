@@ -68,3 +68,5 @@ jobs:
 # Deployment trigger: add visible Download / Save PDF control to voucher viewer.
 
 # Deployment trigger: use direct jsPDF save for reliable mobile voucher downloads.
+
+# Deployment trigger: open voucher PDFs in an in-page preview with a download control.
