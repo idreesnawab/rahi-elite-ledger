@@ -121,3 +121,12 @@ BEGIN
     EXECUTE format('ALTER TABLE %I.%I ENABLE ROW LEVEL SECURITY', r.schemaname, r.tablename);
   END LOOP;
 END $$;
+
+
+-- Match the hardened production definitions for the three legacy fixture RPCs.
+ALTER FUNCTION public.create_supplier_bill(uuid,text,date,numeric,text,text)
+  SET search_path = pg_catalog, public;
+ALTER FUNCTION public.pay_supplier_bill(uuid,numeric,date,text,text,text,uuid)
+  SET search_path = pg_catalog, public;
+ALTER FUNCTION public.receive_customer_payment(uuid,numeric,date,text,text,text)
+  SET search_path = pg_catalog, public;
