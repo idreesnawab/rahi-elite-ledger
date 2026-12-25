@@ -98,3 +98,5 @@ jobs:
 # Deployment trigger: publish validated read-only accounting reconciliation dashboard and ledger checks.
 
 # Deployment trigger: publish consistent original RAHI ELITE logo across the V11 app and print views after CI passed.
+
+# Deployment trigger: fix invisible logo by referencing the published JPEG asset directly in all app and print views.
