@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - v11-audit-fixes
+      - v11-development
   pull_request:
     branches:
       - v11-development
