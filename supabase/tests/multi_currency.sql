@@ -25,7 +25,7 @@ begin
   if v_defs not like '%from_currency <> to_currency%' then
     raise exception 'same-currency pair check constraint missing';
   end if;
-  if v_defs not like '%rate > 0%' then
+  if v_defs not like '%rate > (0)%' then
     raise exception 'positive exchange-rate constraint missing';
   end if;
   if v_defs not like '%PKR%' or v_defs not like '%SAR%' or v_defs not like '%USD%' then
