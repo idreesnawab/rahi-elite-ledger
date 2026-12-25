@@ -22,7 +22,7 @@ assert.match(html, /if\(v11Role==='owner'\)names\.push\('branch_transfers'\)/, '
 assert.match(html, /name==='branch_transfers'\?db\.from\(name\)\.select\('\*'\)\.or\(/, 'branch transfers must be selected by either side of the active branch');
 assert.match(html, /row\.from_branch_id!==activeBranchId&&row\.to_branch_id!==activeBranchId/, 'restore must reject inter-branch transfers unrelated to the active branch');
 assert.match(html, /db\.rpc\('restore_v11_branch_transfer_record'/, 'branch transfer restore must use the owner-checked RPC');
-assert.match(migration, /restore_v11_branch_transfer_record/, 'branch transfer restore RPC migration must be present');
+assert.match(transferMigration, /restore_v11_branch_transfer_record/, 'branch transfer restore RPC migration must be present');
 assert.match(html, /Legacy V11 file • no checksum/, 'legacy V11 backups must remain restorable with an explicit warning');
 assert.match(html, /Restore stopped before writing: permission missing/, 'restore must preflight role permissions');
 assert.match(migration, /enable row level security/i, 'backup history table must have RLS enabled');
