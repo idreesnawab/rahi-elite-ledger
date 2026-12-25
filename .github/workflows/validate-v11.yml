@@ -131,3 +131,7 @@ jobs:
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226220000_v11_restrict_legacy_customer_payment_rpc.sql
       - name: Verify legacy customer payment RPC privileges
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/legacy_customer_payment_rpc_privileges.sql
+      - name: Consolidate transactions RLS permissive policies
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226230000_v11_consolidate_transactions_rls_permissive_policies.sql
+      - name: Verify transactions RLS policy consolidation
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/transactions_rls_policy_consolidation.sql
