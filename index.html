@@ -925,16 +925,16 @@ $('backupFile').addEventListener('change',async e=>{
  try{
   if(file.size>50*1024*1024)throw new Error('Backup file is larger than 50 MB. Use a valid smaller branch backup.');
   const parsed=JSON.parse(await file.text());
-  const baseTables=['customers','bookings','umrah_groups','umrah_cases','umrah_pilgrims','umrah_arrangements','tickets','visas'];
+  const baseTables=['customers','bookings','umrah_cases','tickets','visas'];
   const financeTables=['transactions','vouchers','suppliers','invoices','customer_payments','customer_refunds','supplier_bills','supplier_payments','cashbook_transfers'];
-  const optionalTables=['currency_exchange_rates'];
+  const optionalTables=['currency_exchange_rates','umrah_groups','umrah_pilgrims','umrah_arrangements'];
   const allowed=[...baseTables,...financeTables,...optionalTables,'branch_transfers'];
   const required=parsed.schema_version===2?[...baseTables,...(v11Role==='staff'?[]:financeTables),...(v11Role==='owner'?['branch_transfers']:[])]:[...baseTables,...(v11Role==='staff'?[]:financeTables.filter(k=>!['vouchers','customer_refunds','cashbook_transfers'].includes(k)))];
   if(parsed.app!=='RAHI ELITE LEDGER'||parsed.version!==11||parsed.backup_type!=='branch-data-v11'||parsed.branch_id!==activeBranchId||!parsed.tables||typeof parsed.tables!=='object'||Array.isArray(parsed.tables))throw new Error('Invalid V11 backup or the file belongs to another branch.');
   if(!required.every(k=>Array.isArray(parsed.tables[k])))throw new Error('Backup is incomplete. Required table data is missing.');
   if(Object.keys(parsed.tables).some(k=>!allowed.includes(k)))throw new Error('Backup contains an unsupported table. No restore was started.');
   for(const table of allowed){if(parsed.tables[table]!==undefined&&!Array.isArray(parsed.tables[table]))throw new Error('Invalid data format in '+table+'.');}
-  if(v11Role==='staff'&&(financeTables.some(k=>(parsed.tables[k]||[]).length)||optionalTables.some(k=>(parsed.tables[k]||[]).length)||(parsed.tables.branch_transfers||[]).length))throw new Error('Staff restore cannot contain financial or inter-branch records.');
+  if(v11Role==='staff'&&(financeTables.some(k=>(parsed.tables[k]||[]).length)||(parsed.tables.currency_exchange_rates||[]).length||(parsed.tables.branch_transfers||[]).length))throw new Error('Staff restore cannot contain financial or inter-branch records.');
   if(parsed.schema_version===2){
    if(parsed.integrity?.algorithm!=='SHA-256'||!/^[0-9a-f]{64}$/.test(parsed.integrity?.checksum_sha256||''))throw new Error('Backup checksum is missing or invalid.');
    const core={...parsed};delete core.integrity;
