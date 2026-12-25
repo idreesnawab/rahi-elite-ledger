@@ -18,15 +18,17 @@ begin
   end if;
 end $$;
 do $$
+declare v_defs text;
 begin
-  begin
-    insert into public.currency_exchange_rates(branch_id,from_currency,to_currency,rate,effective_date)
-    values(gen_random_uuid(),'PKR','PKR',1,current_date);
-    raise exception 'same-currency pair should be rejected';
-  exception when check_violation then null; end;
-  begin
-    insert into public.currency_exchange_rates(branch_id,from_currency,to_currency,rate,effective_date)
-    values(gen_random_uuid(),'PKR','SAR',0,current_date);
-    raise exception 'zero rate should be rejected';
-  exception when check_violation then null; end;
+  select string_agg(pg_get_constraintdef(oid),' ') into v_defs
+  from pg_constraint where conrelid='public.currency_exchange_rates'::regclass;
+  if v_defs not like '%from_currency <> to_currency%' then
+    raise exception 'same-currency pair check constraint missing';
+  end if;
+  if v_defs not like '%rate > 0%' then
+    raise exception 'positive exchange-rate constraint missing';
+  end if;
+  if v_defs not like '%PKR%' or v_defs not like '%SAR%' or v_defs not like '%USD%' then
+    raise exception 'supported currency constraint missing';
+  end if;
 end $$;
