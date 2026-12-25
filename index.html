@@ -550,13 +550,17 @@ async function restoreBackup(){
  if(restorePayload.branch_id!==activeBranchId)return message('Select the original backup branch before restoring.',true);
  if(!confirm('Restore this backup? Existing records with matching IDs may be updated. No database records will be deleted. Continue?'))return;
  const tables=restorePayload.tables;
- const order=v11Role==='staff'?['customers','bookings','umrah_cases','tickets','visas']:['customers','suppliers','bookings','invoices','umrah_cases','tickets','visas','transactions','vouchers','customer_payments','supplier_bills','supplier_payments'];
+ const order=v11Role==='staff'?['customers','bookings','umrah_cases','tickets','visas']:['customers','suppliers','bookings','invoices','umrah_cases','tickets','visas','transactions','customer_payments','supplier_bills','supplier_payments'];
  $('restoreBtn').disabled=true;let done=0,failures=[];
  for(const table of order){
   const data=tables[table]||[];if(!data.length)continue;
   const clean=data.map(row=>({...row}));
   const {error}=await db.from(table).upsert(clean,{onConflict:'id'});
   if(error)failures.push(table+': '+error.message);else done+=clean.length;
+ }
+ if(v11Role!=='staff')for(const voucher of (tables.vouchers||[])){
+  const {error}=await db.rpc('restore_v11_voucher_record',{p_record:voucher});
+  if(error)failures.push('vouchers: '+error.message);else done++;
  }
  if(v11Role!=='staff')for(const refund of (tables.customer_refunds||[])){
   const {error}=await db.rpc('restore_customer_refund_record',{p_record:refund});
