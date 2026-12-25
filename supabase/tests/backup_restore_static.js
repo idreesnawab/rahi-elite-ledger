@@ -20,6 +20,10 @@ assert.match(html, /function backupTables\(\)\{return \{customers,transactions,v
   'voucher records must be present in the backup snapshot');
 assert.match(html, /cashbook_transfers:cashbookTransfers/,
   'cashbook transfer records must be included in the backup snapshot');
+assert.match(html, /names\.push\('transactions','vouchers','suppliers','invoices','customer_payments','customer_refunds','supplier_bills','supplier_payments','cashbook_transfers'\)/,
+  'owner backup export must include cashbook transfer rows');
+assert.match(html, /parsed\.tables\.cashbook_transfers!==undefined&&!Array\.isArray\(parsed\.tables\.cashbook_transfers\)/,
+  'restore must validate the optional cashbook transfer section');
 
 assert.match(html, /db\.rpc\('restore_v11_voucher_record'/, 'voucher backups must restore through a permission-checked RPC');
 assert.match(html, /const order=v11Role==='staff'\?\['customers','bookings','umrah_cases','tickets','visas'\]:\['customers','suppliers','bookings','invoices','umrah_cases','tickets','visas','cashbook_transfers','transactions','customer_payments'/, 'voucher rows must not bypass the secure restore RPC through direct upsert');
