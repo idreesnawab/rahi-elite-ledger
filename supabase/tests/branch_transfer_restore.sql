@@ -5,7 +5,7 @@ insert into public.branches(id,is_active) values
  ('cccccccc-cccc-4ccc-8ccc-cccccccccccc',true)
 on conflict(id) do nothing;
 
-do $
+do $$
 declare v_proc regprocedure; v_id uuid; v_record jsonb;
 begin
   v_proc := to_regprocedure('public.restore_v11_branch_transfer_record(jsonb,uuid)');
@@ -44,4 +44,4 @@ begin
   exception when others then
     if sqlerrm='wrong-branch transfer restore was accepted' then raise; end if;
   end;
-end $;
+end $$;
