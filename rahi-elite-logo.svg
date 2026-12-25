@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 340">
+<defs><linearGradient id="g" x1="0" x2="1"><stop stop-color="#9a681b"/><stop offset=".5" stop-color="#e1b64d"/><stop offset="1" stop-color="#9a681b"/></linearGradient></defs>
+<rect width="520" height="340" rx="18" fill="#fffdf8"/>
+<g transform="translate(88 8)">
+<circle cx="172" cy="83" r="65" fill="#10233f" stroke="url(#g)" stroke-width="8"/>
+<path d="M137 36l19 2 11 14-5 12-18 4-13 21 12 22 24 7 16-12 9-28-10-20 11-20 24 8 12 24-8 30-20 22-28 18-36-7-25-25-5-36z" fill="url(#g)"/>
+<path d="M92 28 Q174 -28 254 34 Q285 59 302 23" fill="none" stroke="url(#g)" stroke-width="15" stroke-linecap="round"/>
+<path d="M292 23l42-14-18 34z" fill="#10233f"/>
+<path d="M125 58 L125 250 Q125 272 147 272 L170 272 L170 164 L220 164 Q266 164 266 120 Q266 78 220 78 L190 78 L190 104 L219 104 Q236 104 236 121 Q236 137 218 137 L170 137 L170 58z" fill="#10233f"/>
+<path d="M70 248h245" stroke="url(#g)" stroke-width="5"/>
+<g fill="#10233f"><path d="M85 244v-52h9v52zM82 192h15l-7-18zM103 244v-76h11v76zM101 168h15l-7-16zM128 244v-36h8v36zM146 244v-58h12v58zM176 244v-42h10v42zM204 244v-85h13v85zM235 244v-52h10v52zM270 244v-70h12v70z"/></g>
+<path d="M80 243h210" stroke="url(#g)" stroke-width="7"/>
+</g>
+<text x="260" y="292" text-anchor="middle" font-family="Georgia,serif" font-size="48" font-weight="bold"><tspan fill="#10233f">RAHI </tspan><tspan fill="#b8862b">ELITE</tspan></text>
+<text x="260" y="324" text-anchor="middle" font-family="Arial,sans-serif" font-size="22" letter-spacing="5" fill="#10233f">TRAVEL AGENCY</text>
+</svg>
