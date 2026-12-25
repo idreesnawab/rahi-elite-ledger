@@ -84,3 +84,5 @@ jobs:
 # Deployment trigger: show the Print Umrah File action prominently in case details.
 
 # Deployment trigger: add per-case Print action to the Umrah case list.
+
+# Deployment trigger: publish validated branch transfer voucher printing, history and multi-currency branch balances.
