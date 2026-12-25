@@ -639,7 +639,7 @@ function printInvoice(id){const i=invoices.find(x=>x.id===id);if(!i)return;const
 function monthStart(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-01`;}
 function yearStart(){return `${new Date().getFullYear()}-01-01`;}
 function applyReportPeriod(){const p=$('reportPeriod').value,t=today();if(p==='today'){$('reportFrom').value=t;$('reportTo').value=t;}else if(p==='month'){$('reportFrom').value=monthStart();$('reportTo').value=t;}else if(p==='year'){$('reportFrom').value=yearStart();$('reportTo').value=t;}else if(p==='all'){$('reportFrom').value='';$('reportTo').value='';}renderReports();}
-let reportExportRows=[];
+let reportExportRows=[],reportDatesInitialized=false;
 function reportInRange(date){const d=String(date||'').slice(0,10),from=$('reportFrom').value,to=$('reportTo').value;return (!from||d>=from)&&(!to||d<=to);}
 function reportCurrencyOk(currency){const selected=$('reportCurrency').value;return selected==='ALL'||(currency||'PKR')===selected;}
 function reportData(){return transactions.filter(t=>{const d=t.transaction_date||t.created_at,c=t.currency||'PKR';return t.category!=='Cash/Bank Transfer'&&!t.cashbook_transfer_id&&reportInRange(d)&&reportCurrencyOk(c);}).sort((a,b)=>String(b.transaction_date||b.created_at||'').localeCompare(String(a.transaction_date||a.created_at||'')));}
@@ -659,6 +659,7 @@ function renderInvoiceReconciliation(){
 }
 function renderReports(){
  if(!$('reportRows'))return;
+ if(!reportDatesInitialized){if(!$('reportFrom').value&&!$('reportTo').value){$('reportPeriod').value='month';$('reportFrom').value=monthStart();$('reportTo').value=today();}reportDatesInitialized=true;}
  const type=$('reportType')?.value||'daily',from=$('reportFrom').value,to=$('reportTo').value,cur=$('reportCurrency').value,tx=reportData();
  const range=(from||'Beginning')+' to '+(to||'Today');
  $('reportPeriodLabel').textContent='Report: '+$('reportType').selectedOptions[0].text+' • Period: '+range+' • Currency: '+(cur==='ALL'?'All (separate totals)':cur)+(type==='supplier'?' • Current supplier balances cover all dates.':'');
