@@ -39,3 +39,16 @@ create or replace function public.is_owner() returns boolean
 language sql stable as $$ select true $$;
 create or replace function public.v11_is_manager_for_branch(uuid) returns boolean
 language sql stable as $$ select true $$;
+
+-- Additional tables required by the granular-permissions migration.
+create table public.profiles(id uuid primary key references auth.users(id), full_name text, role text);
+create table public.branch_memberships(
+ id uuid primary key default gen_random_uuid(), branch_id uuid references public.branches(id),
+ user_id uuid references auth.users(id), role text, is_active boolean default true
+);
+create table public.tickets(id uuid primary key default gen_random_uuid(),branch_id uuid,customer_id uuid);
+create table public.visas(id uuid primary key default gen_random_uuid(),branch_id uuid,customer_id uuid);
+create table public.umrah_cases(id uuid primary key default gen_random_uuid(),branch_id uuid,customer_id uuid);
+create table public.suppliers(id uuid primary key default gen_random_uuid(),branch_id uuid,name text);
+create table public.supplier_bills(id uuid primary key default gen_random_uuid(),branch_id uuid,supplier_id uuid);
+create table public.supplier_payments(id uuid primary key default gen_random_uuid(),branch_id uuid,supplier_id uuid);
