@@ -16,8 +16,8 @@ assert.match(html, /loadBackupHistory\(\)/, 'backup history must be loaded in th
 assert.match(html, /db\.from\('backup_history'\)\.select/, 'backup history must come from persistent database metadata');
 assert.match(html, /action_type:'backup'/, 'backup creation must be recorded in history');
 assert.match(html, /action_type:'restore'/, 'restore completion must be recorded in history');
-assert.match(html, /const names=\\['customers','bookings','umrah_groups','umrah_cases','umrah_pilgrims','umrah_arrangements','tickets','visas'\\]/, 'Umrah groups, cases, pilgrims and arrangements must be included in backups');
-assert.match(html, /const baseTables=\\['customers','bookings','umrah_groups','umrah_cases','umrah_pilgrims','umrah_arrangements','tickets','visas'\\]/, 'Umrah data must be required in new V11 backups');
+assert.match(html, /const names=\['customers','bookings','umrah_groups','umrah_cases','umrah_pilgrims','umrah_arrangements','tickets','visas'\]/, 'Umrah groups, cases, pilgrims and arrangements must be included in backups');
+assert.match(html, /const baseTables=\['customers','bookings','umrah_groups','umrah_cases','umrah_pilgrims','umrah_arrangements','tickets','visas'\]/, 'Umrah data must be required in new V11 backups');
 assert.match(html, /names\.push\('transactions','vouchers','suppliers','invoices','customer_payments','customer_refunds','supplier_bills','supplier_payments','cashbook_transfers'\)/, 'owner backup must include financial, voucher, refund and cashbook records');
 assert.match(html, /v11ClientCan\('currency_rates','view'\)\)names\.push\('currency_exchange_rates'\)/, 'backup must include exchange rates only when the user has currency-rate view permission');
 assert.match(html, /if\(v11Role==='owner'\)names\.push\('branch_transfers'\)/, 'owner backup must include inter-branch transfer records');
