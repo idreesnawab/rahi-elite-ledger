@@ -762,8 +762,8 @@ async function downloadBackup(){
  const button=$('downloadBackupBtn');if(button)button.disabled=true;
  try{
   const names=['customers','bookings','umrah_cases','tickets','visas'];
-  if(v11Role!=='staff')names.push('transactions','vouchers','suppliers','invoices','customer_payments','customer_refunds','supplier_bills','supplier_payments','cashbook_transfers');
-  const results=await Promise.all(names.map(name=>db.from(name).select('*').eq('branch_id',activeBranchId)));
+  if(v11Role!=='staff')names.push('transactions','vouchers','suppliers','invoices','customer_payments','customer_refunds','supplier_bills','supplier_payments','cashbook_transfers');if(v11Role==='owner')names.push('branch_transfers');
+  const results=await Promise.all(names.map(name=>name==='branch_transfers'?db.from(name).select('*').or('from_branch_id.eq.'+activeBranchId+',to_branch_id.eq.'+activeBranchId):db.from(name).select('*').eq('branch_id',activeBranchId)));
   const failed=results.findIndex(r=>r.error);
   if(failed>=0)throw new Error('Backup stopped: '+names[failed]+' • '+results[failed].error.message);
   const tables={};names.forEach((name,i)=>tables[name]=results[i].data||[]);
@@ -794,13 +794,13 @@ $('backupFile').addEventListener('change',async e=>{
   const parsed=JSON.parse(await file.text());
   const baseTables=['customers','bookings','umrah_cases','tickets','visas'];
   const financeTables=['transactions','vouchers','suppliers','invoices','customer_payments','customer_refunds','supplier_bills','supplier_payments','cashbook_transfers'];
-  const allowed=[...baseTables,...financeTables];
-  const required=parsed.schema_version===2?[...baseTables,...(v11Role==='staff'?[]:financeTables)]:[...baseTables,...(v11Role==='staff'?[]:financeTables.filter(k=>!['vouchers','customer_refunds','cashbook_transfers'].includes(k)))];
+  const allowed=[...baseTables,...financeTables,'branch_transfers'];
+  const required=parsed.schema_version===2?[...baseTables,...(v11Role==='staff'?[]:financeTables),...(v11Role==='owner'?['branch_transfers']:[])]:[...baseTables,...(v11Role==='staff'?[]:financeTables.filter(k=>!['vouchers','customer_refunds','cashbook_transfers'].includes(k)))];
   if(parsed.app!=='RAHI ELITE LEDGER'||parsed.version!==11||parsed.backup_type!=='branch-data-v11'||parsed.branch_id!==activeBranchId||!parsed.tables||typeof parsed.tables!=='object'||Array.isArray(parsed.tables))throw new Error('Invalid V11 backup or the file belongs to another branch.');
   if(!required.every(k=>Array.isArray(parsed.tables[k])))throw new Error('Backup is incomplete. Required table data is missing.');
   if(Object.keys(parsed.tables).some(k=>!allowed.includes(k)))throw new Error('Backup contains an unsupported table. No restore was started.');
   for(const table of allowed){if(parsed.tables[table]!==undefined&&!Array.isArray(parsed.tables[table]))throw new Error('Invalid data format in '+table+'.');}
-  if(v11Role==='staff'&&financeTables.some(k=>(parsed.tables[k]||[]).length))throw new Error('Staff restore cannot contain financial records.');
+  if(v11Role==='staff'&&(financeTables.some(k=>(parsed.tables[k]||[]).length)||(parsed.tables.branch_transfers||[]).length))throw new Error('Staff restore cannot contain financial or inter-branch records.');
   if(parsed.schema_version===2){
    if(parsed.integrity?.algorithm!=='SHA-256'||!/^[0-9a-f]{64}$/.test(parsed.integrity?.checksum_sha256||''))throw new Error('Backup checksum is missing or invalid.');
    const core={...parsed};delete core.integrity;
@@ -812,7 +812,7 @@ $('backupFile').addEventListener('change',async e=>{
   const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   for(const table of allTables){
    for(const row of parsed.tables[table]){
-    if(!row||typeof row!=='object'||Array.isArray(row)||!uuid.test(String(row.id||''))||row.branch_id!==activeBranchId)throw new Error('Invalid record or a record from another branch found in '+table+'.');
+    if(!row||typeof row!=='object'||Array.isArray(row)||!uuid.test(String(row.id||''))||(table==='branch_transfers'?row.from_branch_id!==activeBranchId&&row.to_branch_id!==activeBranchId:row.branch_id!==activeBranchId))throw new Error('Invalid record or a record from another branch found in '+table+'.');
    }
   }
   restorePayload=parsed;
@@ -828,12 +828,16 @@ async function restoreBackup(){
  if(!confirm('Restore this backup into the selected branch? Existing records with matching IDs may be updated. No database records will be deleted. Continue?'))return;
  const tables=restorePayload.tables;
  const order=v11Role==='staff'?['customers','bookings','umrah_cases','tickets','visas']:['customers','suppliers','bookings','invoices','umrah_cases','tickets','visas','cashbook_transfers','transactions','customer_payments','supplier_bills','supplier_payments'];
- const moduleFor={customers:'customers',bookings:'bookings',umrah_cases:'umrah_cases',tickets:'tickets',visas:'visas',transactions:'transactions',suppliers:'suppliers',invoices:'invoices',customer_payments:'customer_payments',customer_refunds:'customer_refunds',supplier_bills:'suppliers',supplier_payments:'suppliers',cashbook_transfers:'cashbook',vouchers:'vouchers'};
- for(const table of [...order,'vouchers','customer_refunds']){
+ const moduleFor={customers:'customers',bookings:'bookings',umrah_cases:'umrah_cases',tickets:'tickets',visas:'visas',transactions:'transactions',suppliers:'suppliers',invoices:'invoices',customer_payments:'customer_payments',customer_refunds:'customer_refunds',supplier_bills:'suppliers',supplier_payments:'suppliers',cashbook_transfers:'cashbook',vouchers:'vouchers',branch_transfers:'branch_transfers'};
+ for(const table of [...order,'vouchers','customer_refunds',...(v11Role==='owner'?['branch_transfers']:[])]){
   if((tables[table]||[]).length&&!v11ClientCan(moduleFor[table],'add')&&!v11ClientCan(moduleFor[table],'edit'))return message('Restore stopped before writing: permission missing for '+table+'.',true);
  }
  $('restoreBtn').disabled=true;let done=0,failures=[];
  try{
+  if(v11Role==='owner')for(const transfer of (tables.branch_transfers||[])){
+   const {error}=await db.rpc('restore_v11_branch_transfer_record',{p_record:transfer,p_active_branch_id:activeBranchId});
+   if(error)failures.push('branch_transfers: '+error.message);else done++;
+  }
   for(const table of order){
    const data=tables[table]||[];if(!data.length)continue;
    const {error}=await db.from(table).upsert(data.map(row=>({...row})),{onConflict:'id'});
@@ -848,10 +852,10 @@ async function restoreBackup(){
    if(error)failures.push('customer_refunds: '+error.message);else done++;
   }
   await refreshAll();
-  const total=[...order,'vouchers','customer_refunds'].reduce((n,k)=>n+(tables[k]||[]).length,0);
+  const total=[...order,'vouchers','customer_refunds','branch_transfers'].reduce((n,k)=>n+(tables[k]||[]).length,0);
   const status=failures.length?'partial':'completed';
   if(v11Role==='owner'){
-   const {error}=await recordBackupHistory({action_type:'restore',file_name:'RESTORE '+(restorePayload.branch_name||'Branch')+' '+new Date().toISOString(),file_size_bytes:0,record_count:done,table_counts:Object.fromEntries([...order,'vouchers','customer_refunds'].map(k=>[k,(tables[k]||[]).length])),checksum_sha256:restorePayload.integrity?.checksum_sha256||null,status});
+   const {error}=await recordBackupHistory({action_type:'restore',file_name:'RESTORE '+(restorePayload.branch_name||'Branch')+' '+new Date().toISOString(),file_size_bytes:0,record_count:done,table_counts:Object.fromEntries([...order,'vouchers','customer_refunds','branch_transfers'].map(k=>[k,(tables[k]||[]).length])),checksum_sha256:restorePayload.integrity?.checksum_sha256||null,status});
    if(error)failures.push('History: '+error.message);
    else await loadBackupHistory();
   }
