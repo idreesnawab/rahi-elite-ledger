@@ -49,5 +49,11 @@ jobs:
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/202612250001_customer_refunds.sql
       - name: Restrict anonymous access to accounting RPCs
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/202612250002_restrict_accounting_rpc_anon.sql
+      - name: Simulate Supabase default anonymous table grants
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -c "GRANT ALL PRIVILEGES ON TABLE public.customer_refunds TO anon;"
+      - name: Revoke anonymous customer refund table grants
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/202612250003_revoke_anon_customer_refunds.sql
+      - name: Verify customer refund table privileges
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/refund_table_privileges.sql
       - name: Test refund, payment idempotency and branch transfers
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/refund_accounting.sql
