@@ -1,0 +1,118 @@
+name: Validate RAHI ELITE V11 source
+
+on:
+  push:
+    branches:
+      - v11-audit-fixes
+      - v11-development
+  pull_request:
+    branches:
+      - v11-development
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Extract and check inline application JavaScript
+        run: |
+          node -e "const fs=require('fs');const html=fs.readFileSync('index.html','utf8');const match=html.match(/<script>([\\s\\S]*?)<\\/script>\\s*<\\/body>/i);if(!match)throw new Error('Inline application script not found');fs.writeFileSync('/tmp/rahi-app.js',match[1]);"
+          node --check /tmp/rahi-app.js
+      - name: Verify role-aware backup restore safeguards
+        run: node supabase/tests/backup_restore_static.js
+      - name: Verify nine business report types and accounting rules
+        run: node supabase/tests/reports_static.js
+      - name: Verify multi-currency dashboard, rates, conversion and backup
+        run: node supabase/tests/multi_currency_static.js && node supabase/tests/umrah_management_static.js && node supabase/tests/backup_restore_static.js
+
+  migration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: rahi_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d rahi_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/rahi_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Create representative V11 schema
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/fixtures/v11_schema.sql
+      - name: Validate V11 refund and accounting migration
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/202612250001_customer_refunds.sql
+      - name: Restrict anonymous access to accounting RPCs
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/202612250002_restrict_accounting_rpc_anon.sql
+      - name: Simulate Supabase default anonymous table grants
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -c "GRANT ALL PRIVILEGES ON TABLE public.customer_refunds TO anon;"
+      - name: Revoke anonymous customer refund table grants
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/202612250003_revoke_anon_customer_refunds.sql
+      - name: Verify customer refund table privileges
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/refund_table_privileges.sql
+      - name: Apply granular branch member permissions
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225153000_v11_branch_member_granular_permissions.sql
+      - name: Verify granular permission schema and anonymous denial
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/granular_permissions.sql
+      - name: Align accounting RPCs with granular member permissions
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225160000_v11_accounting_rpc_member_permissions.sql
+      - name: Verify accounting RPC permission guards
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/granular_permission_rpc.sql
+      - name: Add indexes for uncovered public foreign keys
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225170000_v11_public_foreign_key_indexes.sql
+      - name: Verify public foreign key indexes
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/foreign_key_indexes.sql
+      - name: Consolidate overlapping authenticated RLS policies
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225173000_v11_consolidate_overlapping_rls_policies.sql
+      - name: Apply voucher management migration
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225180000_v11_voucher_management.sql
+      - name: Apply secure voucher restore migration
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225181000_v11_voucher_restore_security.sql
+      - name: Verify voucher permissions and accounting linkage
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/voucher_management.sql
+      - name: Verify consolidated RLS policy semantics
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/consolidated_rls_policies.sql
+      - name: Apply cashbook and bank ledger migration
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225154909_v11_cashbook_management.sql
+      - name: Apply cashbook transfer backup permissions
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225155018_v11_cashbook_transfer_backup_access.sql
+      - name: Allow cashbook permission holders to read transactions
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225155119_v11_cashbook_transaction_read_permission.sql
+      - name: Sync receipt and voucher payment methods into cashbook
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225155355_v11_cashbook_payment_method_account_sync.sql
+      - name: Verify cashbook schema, RPC grants and RLS
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/cashbook_management.sql
+      - name: Apply branch-scoped multi-currency exchange rates
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225200000_v11_multi_currency_exchange_rates.sql
+      - name: Verify multi-currency constraints, grants and RLS
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/multi_currency.sql
+      - name: Apply owner-only backup history migration
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225190000_v11_backup_history.sql
+      - name: Verify backup history RLS and append-only grants
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/backup_history.sql
+      - name: Apply owner-checked branch transfer restore RPC
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225191000_v11_branch_transfer_restore.sql
+      - name: Verify branch transfer restore RPC security
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/branch_transfer_restore.sql
+      - name: Test refund, payment idempotency and branch transfers
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/refund_accounting.sql
+
+# Revalidate complete backup, branch transfer restore and history controls.
+
+      - name: Apply Umrah management migration
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225210000_v11_umrah_management.sql
+      - name: Add indexes for Umrah foreign keys
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225211000_v11_umrah_fk_indexes.sql
+      - name: Verify Umrah groups, pilgrim records, arrangements, RLS and indexes
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/umrah_management.sql

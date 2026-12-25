@@ -1,0 +1,3 @@
+grant insert,update on table public.cashbook_transfers to authenticated;
+create policy cashbook_transfers_insert on public.cashbook_transfers for insert to authenticated with check (public.v11_has_permission(branch_id,'cashbook','add'));
+create policy cashbook_transfers_update on public.cashbook_transfers for update to authenticated using (public.v11_has_permission(branch_id,'cashbook','edit')) with check (public.v11_has_permission(branch_id,'cashbook','edit'));
