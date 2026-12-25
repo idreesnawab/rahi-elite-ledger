@@ -275,6 +275,7 @@ function rateFor(from,to,date=today()){
  if(matches.length)return {rate:Number(matches[0].rate),row:matches[0]};
  const reverse=currencyRates.filter(r=>r.from_currency===to&&r.to_currency===from&&String(r.effective_date)<=date).sort((a,b)=>String(b.effective_date).localeCompare(String(a.effective_date)));
  if(reverse.length&&Number(reverse[0].rate)>0)return {rate:1/Number(reverse[0].rate),row:reverse[0],inverse:true};
+ if(from!=='PKR'&&to!=='PKR'){const first=rateFor(from,'PKR',date),second=rateFor('PKR',to,date);if(first&&second)return {rate:first.rate*second.rate,row:first.row||second.row,cross:true};}
  return null;
 }
 function convertCurrency(){
@@ -285,7 +286,7 @@ function convertCurrency(){
 }
 function renderCurrencyRates(){
  const body=$('currencyRatesBody');if(!body)return;
- body.innerHTML=[...currencyRates].sort((a,b)=>String(b.effective_date).localeCompare(String(a.effective_date))).map(r=>'<tr><td>'+esc(r.effective_date)+'</td><td>'+esc(r.from_currency)+' → '+esc(r.to_currency)+'</td><td>'+money(r.rate)+'</td><td>'+esc(r.notes||'—')+'</td><td><div class="actions"><button onclick="editCurrencyRate(\''+r.id+'\')">Edit</button><button class="danger" onclick="deleteCurrencyRate(\''+r.id+'\')">Delete</button></div></td></tr>').join('')||'<tr><td colspan="5">No exchange rates saved for this branch.</td></tr>';
+ body.innerHTML=[...currencyRates].sort((a,b)=>String(b.effective_date).localeCompare(String(a.effective_date))).map(r=>'<tr><td>'+esc(r.effective_date)+'</td><td>'+esc(r.from_currency)+' → '+esc(r.to_currency)+'</td><td>'+money(r.rate)+'</td><td>'+esc(r.notes||'—')+'</td><td><div class="actions">'+(v11ClientCan('currency_rates','edit')?'<button onclick="editCurrencyRate(\\''+r.id+'\\')">Edit</button>':'')+(v11ClientCan('currency_rates','delete')?'<button class="danger" onclick="deleteCurrencyRate(\\''+r.id+'\\')">Delete</button>':'')+'</div></td></tr>').join('')||'<tr><td colspan="5">No exchange rates saved for this branch.</td></tr>';
 }
 function editCurrencyRate(id){if(!v11ClientCan('currency_rates','edit'))return message('Edit permission is required.',true);const r=currencyRates.find(x=>x.id===id);if(!r)return;$('currencyRateId').value=id;$('rateFrom').value=r.from_currency;$('rateTo').value=r.to_currency;$('rateValue').value=r.rate;$('rateDate').value=r.effective_date;$('rateNotes').value=r.notes||'';}
 function cancelCurrencyRate(){['currencyRateId','rateValue','rateNotes'].forEach(id=>$(id).value='');$('rateFrom').value='PKR';$('rateTo').value='SAR';$('rateDate').value=today();}
