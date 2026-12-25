@@ -52,7 +52,6 @@ create table public.tickets(id uuid primary key default gen_random_uuid(),branch
 create table public.visas(id uuid primary key default gen_random_uuid(),branch_id uuid,customer_id uuid);
 create table public.umrah_cases(id uuid primary key default gen_random_uuid(),branch_id uuid,customer_id uuid);
 alter table public.umrah_cases add column if not exists created_by uuid;
-create table public.invoices(id uuid primary key default gen_random_uuid(),branch_id uuid,customer_id uuid,amount numeric,paid numeric,status text,currency text,booking_id uuid);
 
 create table public.suppliers(id uuid primary key default gen_random_uuid(),branch_id uuid,name text);
 create table public.supplier_bills(id uuid primary key default gen_random_uuid(),branch_id uuid,supplier_id uuid);
