@@ -79,5 +79,13 @@ jobs:
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/voucher_management.sql
       - name: Verify consolidated RLS policy semantics
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/consolidated_rls_policies.sql
+      - name: Apply cashbook and bank ledger migration
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225154909_v11_cashbook_management.sql
+      - name: Apply cashbook transfer backup permissions
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225155018_v11_cashbook_transfer_backup_access.sql
+      - name: Allow cashbook permission holders to read transactions
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225155119_v11_cashbook_transaction_read_permission.sql
+      - name: Verify cashbook schema, RPC grants and RLS
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/cashbook_management.sql
       - name: Test refund, payment idempotency and branch transfers
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/refund_accounting.sql
