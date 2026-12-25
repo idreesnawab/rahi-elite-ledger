@@ -668,8 +668,9 @@ $('backupFile').addEventListener('change',async e=>{
   if(parsed.app!=='RAHI ELITE LEDGER'||parsed.version!==11||parsed.backup_type!=='branch-data-v11'||parsed.branch_id!==activeBranchId||!parsed.tables||!required.every(k=>Array.isArray(parsed.tables[k])))throw new Error('This V11 backup is invalid, incomplete for your role, or belongs to a different branch.');
   if(parsed.tables.vouchers!==undefined&&!Array.isArray(parsed.tables.vouchers))throw new Error('The voucher section in this backup is invalid.');
   if(parsed.tables.customer_refunds!==undefined&&!Array.isArray(parsed.tables.customer_refunds))throw new Error('The customer refund section in this backup is invalid.');
-  if(v11Role==='staff'&&((parsed.tables.customer_refunds||[]).length||financeTables.some(k=>Array.isArray(parsed.tables[k])&&parsed.tables[k].length)))throw new Error('Staff backups cannot contain financial records.');
-  const allTables=[...required,...(Array.isArray(parsed.tables.vouchers)?['vouchers']:[]),...(Array.isArray(parsed.tables.customer_refunds)?['customer_refunds']:[])];
+  if(parsed.tables.cashbook_transfers!==undefined&&!Array.isArray(parsed.tables.cashbook_transfers))throw new Error('The cashbook transfer section in this backup is invalid.');
+  if(v11Role==='staff'&&((parsed.tables.customer_refunds||[]).length||(parsed.tables.cashbook_transfers||[]).length||financeTables.some(k=>Array.isArray(parsed.tables[k])&&parsed.tables[k].length)))throw new Error('Staff backups cannot contain financial records.');
+  const allTables=[...required,...(Array.isArray(parsed.tables.vouchers)?['vouchers']:[]),...(Array.isArray(parsed.tables.customer_refunds)?['customer_refunds']:[]),...(Array.isArray(parsed.tables.cashbook_transfers)?['cashbook_transfers']:[])];
   for(const table of allTables){
    for(const row of parsed.tables[table]){
     if(!row||typeof row!=='object'||Array.isArray(row)||typeof row.id!=='string'||row.branch_id!==activeBranchId)throw new Error('Backup contains an invalid record or a record from another branch ('+table+').');
