@@ -62,3 +62,5 @@ jobs:
 # Deployment trigger: publish V11 granular member permissions after validated CI checks.
 
 # Deployment trigger: publish customer refund management UI after development validation.
+
+# Deployment trigger: publish direct voucher PDF download after source update.
