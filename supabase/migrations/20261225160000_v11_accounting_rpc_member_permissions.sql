@@ -51,6 +51,9 @@ begin
         'IF NOT public.v11_can_manage_branch(v_existing.branch_id) THEN',
         'IF NOT public.v11_has_permission(v_existing.branch_id, ''customer_payments'', ''add'') THEN');
       v_definition := replace(v_definition,
+        'if not public.v11_can_manage_branch(v_invoice.branch_id) then',
+        'if not public.v11_has_permission(v_invoice.branch_id, ''customer_payments'', ''add'') then');
+      v_definition := replace(v_definition,
         'if not public.v11_can_manage_branch(v_existing.branch_id) then raise exception ''Branch access denied''; end if;',
         'if not public.v11_has_permission(v_existing.branch_id, ''customer_payments'', ''add'') then raise exception ''Branch access denied''; end if;');
       v_definition := replace(v_definition,
