@@ -1,10 +1,6 @@
-
-name: Deploy RAHI ELITE Ledger
+name: Deploy RAHI ELITE Ledger V11
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
@@ -13,8 +9,8 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: true
+  group: rahi-elite-pages-deploy
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -23,10 +19,16 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout V11 source (keep V9 main branch unchanged)
+      - name: Checkout approved V11 source
         uses: actions/checkout@v4
         with:
           ref: v11-development
+
+      - name: Validate required website files
+        run: |
+          test -s index.html
+          test -s rahi-elite-logo.svg
+          grep -q 'RAHI ELITE' index.html
 
       - name: Prepare website
         run: |
@@ -34,7 +36,7 @@ jobs:
           cp index.html site/index.html
           cp rahi-elite-logo.svg site/rahi-elite-logo.svg
 
-      - name: Upload V11 website
+      - name: Upload website artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: site
