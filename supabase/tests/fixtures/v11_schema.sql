@@ -57,8 +57,8 @@ alter table public.umrah_cases add column if not exists invoice_id uuid;
 alter table public.umrah_cases add column if not exists created_by uuid;
 
 create table public.suppliers(id uuid primary key default gen_random_uuid(),branch_id uuid,name text);
-create table public.supplier_bills(id uuid primary key default gen_random_uuid(),branch_id uuid,supplier_id uuid);
-create table public.supplier_payments(id uuid primary key default gen_random_uuid(),branch_id uuid,supplier_id uuid,transaction_id uuid,payment_method text,reference text);
+create table public.supplier_bills(id uuid primary key default gen_random_uuid(),branch_id uuid,supplier_id uuid,bill_no text,bill_date date not null default current_date,total_amount numeric not null default 0,paid_amount numeric not null default 0,currency text not null default 'PKR',status text not null default 'open');
+create table public.supplier_payments(id uuid primary key default gen_random_uuid(),branch_id uuid,supplier_id uuid,bill_id uuid references public.supplier_bills(id),amount numeric not null default 0,currency text not null default 'PKR',payment_date date not null default current_date,transaction_id uuid references public.transactions(id),payment_method text,reference text);
 
 -- Minimal SECURITY DEFINER accounting RPCs used to test permission-guard migrations.
 create or replace function public.create_supplier_bill(p_supplier_id uuid,p_bill_no text,p_bill_date date,p_amount numeric,p_currency text,p_notes text)
