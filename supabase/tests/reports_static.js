@@ -1,6 +1,6 @@
 const fs=require('fs');
 const html=fs.readFileSync('index.html','utf8');
-const script=(html.match(/<script>([\\s\\S]*?)<\\/script>\\s*<\\/body>/i)||[])[1];
+const script=(html.match(/<script>([\s\S]*?)<\/script>\s*<\/body>/i)||[])[1];
 if(!script)throw new Error('Application script not found');
 const required=[
   ['Daily Report','value="daily"'],
