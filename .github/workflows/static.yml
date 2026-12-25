@@ -88,3 +88,5 @@ jobs:
 # Deployment trigger: publish validated branch transfer voucher printing, history and multi-currency branch balances.
 
 # Deployment trigger: publish owner branch management, branch-specific roles, permissions and branch-wise reports after validated V11 checks.
+
+# Deployment trigger: publish validated mobile responsive navigation, forms, invoices and backup download improvements.
