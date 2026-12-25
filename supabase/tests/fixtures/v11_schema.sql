@@ -54,8 +54,6 @@ create table public.supplier_bills(id uuid primary key default gen_random_uuid()
 create table public.supplier_payments(id uuid primary key default gen_random_uuid(),branch_id uuid,supplier_id uuid);
 
 -- Minimal SECURITY DEFINER accounting RPCs used to test permission-guard migrations.
-create table public.supplier_payments(id uuid, branch_id uuid);
-create table public.supplier_bills(id uuid, branch_id uuid);
 create or replace function public.create_supplier_bill(p_supplier_id uuid,p_bill_no text,p_bill_date date,p_amount numeric,p_currency text,p_notes text)
 returns jsonb language plpgsql security definer as $f$
 declare v_branch_id uuid;
