@@ -65,4 +65,4 @@ jobs:
 
 # Deployment trigger: publish direct voucher PDF download after source update.
 
-# Deployment trigger: open generated voucher PDF in viewer with save option.
+# Deployment trigger: add visible Download / Save PDF control to voucher viewer.
