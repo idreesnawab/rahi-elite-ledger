@@ -1,6 +1,6 @@
 do $$ begin create role anon; exception when duplicate_object then null; end $$;
 do $$ begin create role authenticated; exception when duplicate_object then null; end $$;
-do $ begin create role service_role; exception when duplicate_object then null; end $;
+do $block$ begin create role service_role; exception when duplicate_object then null; end $block$;
 alter default privileges in schema public grant execute on functions to anon, authenticated;
 create schema if not exists auth;
 create table auth.users(id uuid primary key);
