@@ -189,7 +189,14 @@ input,select,textarea{width:100%;padding:11px 12px;border:1px solid #d5dce5;bord
  <p class="muted">اہم: بیک اپ فائل کو موبائل کے علاوہ Google Drive، کمپیوٹر یا USB میں بھی محفوظ رکھیں۔ Restore میں کوئی غیر متعلقہ ریکارڈ حذف نہیں کیا جاتا۔</p>
 </section>
 <section id="teamTab" class="panel hidden">
-<h2>Team Access Management</h2>
+<h2>Branch & Team Management</h2>
+<div class="backup-box" id="branchManagementBox">
+<div class="topline"><h3>Branch Management</h3><span class="pill">Owner Control</span></div>
+<p class="muted">نئی برانچ بنائیں۔ ہر برانچ کا ڈیٹا، اکاؤنٹس اور رپورٹس الگ رہیں گے۔</p>
+<div class="row"><div><label>Branch Name *</label><input id="newBranchName" maxlength="120" placeholder="e.g. Mingora Branch"></div><div><label>Branch Code</label><input id="newBranchCode" maxlength="30" placeholder="e.g. MNG-002"></div><div><label>Address</label><input id="newBranchAddress" maxlength="250" placeholder="Branch address"></div><div><label>Phone</label><input id="newBranchPhone" maxlength="40" placeholder="Contact number"></div></div>
+<div class="actions"><button class="gold" onclick="createBranch()">Create New Branch</button><button class="light" onclick="renderBranchList()">Refresh Branches</button></div>
+<h3>All Branches</h3><div class="tablewrap"><table><thead><tr><th>Branch</th><th>Code</th><th>Address</th><th>Phone</th><th>Status</th><th>Type</th></tr></thead><tbody id="branchManagementBody"></tbody></table></div>
+</div>
 <div class="notice">Owner-only account creation. Use a unique password of at least 12 characters and share it securely with the employee.</div>
 <div class="grid"><div><label>Full name</label><input id="teamName" maxlength="100"></div>
 <div><label>Email</label><input id="teamEmail" type="email"></div>
@@ -251,8 +258,29 @@ function defaultMemberPermissions(role){const p={};permissionModules.forEach(([m
 function permissionEditorHtml(perms){return permissionModules.map(([m,label])=>'<div class="backup-box"><strong>'+esc(label)+'</strong><div class="actions" style="margin-top:10px">'+['view','add','edit','delete'].map(a=>'<label style="display:flex;align-items:center;gap:5px;text-transform:none"><input type="checkbox" style="width:auto;margin:0" data-module="'+m+'" data-action="'+a+'" '+(perms?.[m]?.[a]===true?'checked':'')+'>'+a.toUpperCase()+'</label>').join('')+'</div></div>').join('');}
 async function openMemberPermissions(userId,role){if(v11Role!=='owner')return message('Owner permission required.',true);editingPermissionMember={userId,role};const {data,error}=await db.from('branch_member_permissions').select('permissions').eq('branch_id',activeBranchId).eq('user_id',userId).maybeSingle();if(error)return message(error.message,true);const perms=defaultMemberPermissions(role);Object.entries(data?.permissions||{}).forEach(([m,actions])=>{if(perms[m])perms[m]={...perms[m],...actions};});$('permissionTitle').textContent='Permissions • '+userId.slice(0,8)+' ('+role+')';$('permissionGrid').innerHTML=permissionEditorHtml(perms);$('memberPermissionEditor').classList.remove('hidden');$('memberPermissionEditor').scrollIntoView({behavior:'smooth',block:'start'});}
 async function saveMemberPermissions(){if(v11Role!=='owner'||!editingPermissionMember)return message('Owner permission required.',true);const permissions=defaultMemberPermissions(editingPermissionMember.role);document.querySelectorAll('#permissionGrid input[data-module]').forEach(el=>{permissions[el.dataset.module][el.dataset.action]=el.checked;});const {error}=await db.from('branch_member_permissions').upsert({branch_id:activeBranchId,user_id:editingPermissionMember.userId,permissions,updated_by:v11User.id},{onConflict:'branch_id,user_id'});if(error)return message('Permissions save failed: '+error.message,true);$('memberPermissionEditor').classList.add('hidden');message('Member permissions saved.');await loadTeamMembers();}
+async function renderBranchList(){
+ if(v11Role!=='owner')return;
+ const {data,error}=await db.from('branches').select('id,branch_name,branch_code,address,phone,is_main,is_active').order('branch_name');
+ if(error){$('branchManagementBody').innerHTML='<tr><td colspan="6">'+esc(error.message)+'</td></tr>';return;}
+ $('branchManagementBody').innerHTML=(data||[]).map(b=>'<tr><td>'+esc(b.branch_name)+'</td><td>'+esc(b.branch_code||'—')+'</td><td>'+esc(b.address||'—')+'</td><td>'+esc(b.phone||'—')+'</td><td>'+(b.is_active?'Active':'Inactive')+'</td><td>'+(b.is_main?'Main':'Branch')+'</td></tr>').join('')||'<tr><td colspan="6">No branches found.</td></tr>';
+}
+async function createBranch(){
+ if(v11Role!=='owner')return message('Only the central Owner can create branches.',true);
+ const branch_name=$('newBranchName').value.trim(),branch_code=$('newBranchCode').value.trim().toUpperCase();
+ if(!branch_name)return message('Branch name is required.',true);
+ const payload={branch_name,branch_code:branch_code||null,address:$('newBranchAddress').value.trim()||null,phone:$('newBranchPhone').value.trim()||null,is_main:false,is_active:true};
+ const {data,error}=await db.from('branches').insert(payload).select('id').single();
+ if(error)return message('Branch creation failed: '+error.message,true);
+ $('newBranchName').value='';$('newBranchCode').value='';$('newBranchAddress').value='';$('newBranchPhone').value='';
+ activeBranchId=data.id;
+ await loadV11Workspace();
+ await renderBranchList();
+ await refreshAll();
+ message('New branch created successfully. Select it from Active Branch to manage its separate records.');
+}
 async function loadTeamMembers(){
  if(v11Role!=='owner')return message('Owner permission required.',true);
+ await renderBranchList();
  const selected=activeBranchId;
  $('teamBranch').innerHTML=v11Branches.map(b=>'<option value="'+esc(b.id)+'">'+esc(b.branch_name)+'</option>').join('');$('teamBranch').value=selected;
  const {data:members,error}=await db.from('branch_memberships').select('user_id,role,is_active').eq('branch_id',selected);
