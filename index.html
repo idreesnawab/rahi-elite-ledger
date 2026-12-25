@@ -381,11 +381,12 @@ function renderVouchers(){
  const counts={'Payment Voucher':0,'Receipt Voucher':0,'Journal Voucher':0,'Expense Voucher':0};
  vouchers.forEach(v=>{if(counts[v.voucher_type]!==undefined)counts[v.voucher_type]++;});
  $('voucherPaymentCount').textContent=counts['Payment Voucher'];$('voucherReceiptCount').textContent=counts['Receipt Voucher'];$('voucherJournalCount').textContent=counts['Journal Voucher'];$('voucherExpenseCount').textContent=counts['Expense Voucher'];
- $('vouchersBody').innerHTML=rows.map(v=>'<tr><td><b>'+esc(v.voucher_no)+'</b></td><td>'+esc(v.voucher_date)+'</td><td>'+esc(v.voucher_type)+'</td><td>'+esc(v.party_name||'—')+'</td><td>'+esc(v.narration)+'</td><td>'+esc(v.currency||'PKR')+' '+money(v.amount)+'</td><td><div class="actions"><button class="light" onclick="printVoucher(\''+v.id+'\')">Download PDF</button></div></td></tr>').join('')||'<tr><td colspan="7">No vouchers found.</td></tr>';
+ $('vouchersBody').innerHTML=rows.map(v=>'<tr><td><b>'+esc(v.voucher_no)+'</b></td><td>'+esc(v.voucher_date)+'</td><td>'+esc(v.voucher_type)+'</td><td>'+esc(v.party_name||'—')+'</td><td>'+esc(v.narration)+'</td><td>'+esc(v.currency||'PKR')+' '+money(v.amount)+'</td><td><div class="actions"><button class="light" onclick="printVoucher(\''+v.id+'\')">Create PDF</button></div></td></tr>').join('')||'<tr><td colspan="7">No vouchers found.</td></tr>';
 }
 async function printVoucher(id){
  const v=vouchers.find(x=>x.id===id);if(!v)return;
  if(!window.jspdf?.jsPDF)return message('PDF library is unavailable. Check internet and try again.',true);
+ const viewer=window.open('about:blank','_blank');
  try{
   const {jsPDF}=window.jspdf,doc=new jsPDF({unit:'mm',format:'a4'});
   const branch=v11Branches.find(x=>x.id===activeBranchId),pageW=210,margin=18;
@@ -425,9 +426,19 @@ async function printVoucher(id){
   doc.setDrawColor(90,90,90);doc.setLineWidth(.35);
   const sigW=48;[['Prepared By',margin],['Checked By',margin+sigW+13],['Authorized Signature',margin+2*(sigW+13)]].forEach(([label,x])=>{doc.line(x,y,x+sigW,y);doc.setTextColor(...muted);doc.setFontSize(8);doc.text(label,x+sigW/2,y+6,{align:'center'});});
   doc.setTextColor(...muted);doc.setFontSize(8);doc.text(String(branch?.branch_name||'RAHI ELITE'),pageW/2,287,{align:'center'});
-  doc.save(String(v.voucher_no||'RAHI-ELITE-Voucher').replace(/[^a-z0-9_-]/gi,'_')+'.pdf');
-  message('Voucher PDF download started.');
- }catch(err){message('PDF could not be created: '+(err?.message||err),true);}
+  const pdfBlob=doc.output('blob');
+  const pdfUrl=URL.createObjectURL(pdfBlob);
+  if(viewer&&!viewer.closed){
+   viewer.location.href=pdfUrl;
+   message('PDF created and opened. Use the PDF viewer Save/Download option.');
+  }else{
+   const link=document.createElement('a');
+   link.href=pdfUrl;
+   link.download=String(v.voucher_no||'RAHI-ELITE-Voucher').replace(/[^a-z0-9_-]/gi,'_')+'.pdf';
+   document.body.appendChild(link);link.click();link.remove();
+   message('PDF created. If it did not open, check your downloads.');
+  }
+ }catch(err){if(viewer&&!viewer.closed)viewer.close();message('PDF could not be created: '+(err?.message||err),true);}
 }
 
 /* BOOKINGS */
