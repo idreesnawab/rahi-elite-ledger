@@ -12,7 +12,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages-v11-development
+  group: pages
   cancel-in-progress: true
 
 jobs:
@@ -31,6 +31,7 @@ jobs:
         run: |
           mkdir site
           cp index.html site/index.html
+          cp rahi-elite-logo.svg site/rahi-elite-logo.svg
 
       - name: Upload website
         uses: actions/upload-pages-artifact@v3
