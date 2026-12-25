@@ -48,12 +48,20 @@ declare
   v_transaction_id uuid;
   v_refund_id uuid;
   v_currency text;
+  v_existing_branch uuid;
 begin
   if auth.uid() is null then raise exception 'Authentication required'; end if;
   if p_request_id is null then raise exception 'Refund request ID required'; end if;
   if p_amount is null or p_amount <= 0 then raise exception 'Refund amount must be greater than zero'; end if;
 
   perform pg_advisory_xact_lock(hashtextextended(p_request_id::text, 0));
+  select id, branch_id into v_refund_id, v_existing_branch
+    from public.customer_refunds where idempotency_key = p_request_id;
+  if found then
+    if not public.v11_can_manage_branch(v_existing_branch) then raise exception 'Branch access denied'; end if;
+    return jsonb_build_object('refund_id',v_refund_id,'duplicate',true);
+  end if;
+
   select * into v_payment from public.customer_payments
     where id = p_payment_id for update;
   if not found then raise exception 'Customer payment not found'; end if;
@@ -64,14 +72,6 @@ begin
   select * into v_invoice from public.invoices
     where id = v_payment.invoice_id for update;
   if not found then raise exception 'Related invoice not found'; end if;
-
-  select * into v_refund_id from public.customer_refunds where idempotency_key = p_request_id;
-  if found then
-    if not public.v11_can_manage_branch((select branch_id from public.customer_refunds where idempotency_key=p_request_id)) then
-      raise exception 'Branch access denied';
-    end if;
-    return jsonb_build_object('refund_id',v_refund_id,'duplicate',true);
-  end if;
 
   select coalesce(sum(amount),0) into v_refunded
     from public.customer_refunds where payment_id = p_payment_id;
