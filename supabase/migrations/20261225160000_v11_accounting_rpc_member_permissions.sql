@@ -27,6 +27,9 @@ begin
       v_definition := replace(v_definition,
         'IF NOT public.v11_can_manage_branch(v_branch_id) THEN',
         'IF NOT public.v11_has_permission(v_branch_id, ''supplier_bills'', ''add'') THEN');
+      v_definition := replace(v_definition,
+        'if not public.v11_can_manage_branch(v_branch_id) then',
+        'if not public.v11_has_permission(v_branch_id, ''supplier_bills'', ''add'') then');
     elsif r.proname='pay_supplier_bill' then
       v_definition := replace(v_definition,
         'IF NOT public.v11_can_manage_branch(v_existing.branch_id) THEN',
@@ -34,10 +37,19 @@ begin
       v_definition := replace(v_definition,
         'IF NOT public.v11_can_manage_branch(v_bill.branch_id) THEN',
         'IF NOT public.v11_has_permission(v_bill.branch_id, ''supplier_payments'', ''add'') THEN');
+      v_definition := replace(v_definition,
+        'if not public.v11_can_manage_branch(v_existing.branch_id) then raise exception ''Branch access denied''; end if;',
+        'if not public.v11_has_permission(v_existing.branch_id, ''supplier_payments'', ''add'') then raise exception ''Branch access denied''; end if;');
+      v_definition := replace(v_definition,
+        'if not public.v11_can_manage_branch(v_bill.branch_id) then',
+        'if not public.v11_has_permission(v_bill.branch_id, ''supplier_payments'', ''add'') then');
     elsif r.proname='receive_customer_payment' then
       v_definition := replace(v_definition,
         'IF NOT public.v11_can_manage_branch(v_invoice.branch_id) THEN',
         'IF NOT public.v11_has_permission(v_invoice.branch_id, ''customer_payments'', ''add'') THEN');
+      v_definition := replace(v_definition,
+        'IF NOT public.v11_can_manage_branch(v_existing.branch_id) THEN',
+        'IF NOT public.v11_has_permission(v_existing.branch_id, ''customer_payments'', ''add'') THEN');
       v_definition := replace(v_definition,
         'if not public.v11_can_manage_branch(v_existing.branch_id) then raise exception ''Branch access denied''; end if;',
         'if not public.v11_has_permission(v_existing.branch_id, ''customer_payments'', ''add'') then raise exception ''Branch access denied''; end if;');
