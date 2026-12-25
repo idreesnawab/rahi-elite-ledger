@@ -65,5 +65,9 @@ jobs:
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225160000_v11_accounting_rpc_member_permissions.sql
       - name: Verify accounting RPC permission guards
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/granular_permission_rpc.sql
+      - name: Add indexes for uncovered public foreign keys
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225170000_v11_public_foreign_key_indexes.sql
+      - name: Verify public foreign key indexes
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/foreign_key_indexes.sql
       - name: Test refund, payment idempotency and branch transfers
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/refund_accounting.sql
