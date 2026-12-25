@@ -69,5 +69,9 @@ jobs:
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225170000_v11_public_foreign_key_indexes.sql
       - name: Verify public foreign key indexes
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/foreign_key_indexes.sql
+      - name: Consolidate overlapping authenticated RLS policies
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225173000_v11_consolidate_overlapping_rls_policies.sql
+      - name: Verify consolidated RLS policy semantics
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/consolidated_rls_policies.sql
       - name: Test refund, payment idempotency and branch transfers
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/refund_accounting.sql
