@@ -19,4 +19,7 @@ assert.match(html, /if\(v11Role!=='staff'\)for\(const refund of \(tables\.custom
 assert.match(html, /function backupTables\(\)\{return \{customers,transactions,vouchers,/,
   'voucher records must be present in the backup snapshot');
 
+assert.match(html, /db\.rpc\('restore_v11_voucher_record'/, 'voucher backups must restore through a permission-checked RPC');
+assert.match(html, /const order=v11Role==='staff'\?\['customers','bookings','umrah_cases','tickets','visas'\]:\['customers','suppliers','bookings','invoices','umrah_cases','tickets','visas','transactions','customer_payments'/, 'voucher rows must not bypass the secure restore RPC through direct upsert');
+
 console.log('Backup restore role, voucher inclusion and branch-isolation checks passed.');
