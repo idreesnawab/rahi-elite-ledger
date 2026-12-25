@@ -32,7 +32,7 @@ jobs:
         run: |
           mkdir site
           cp index.html site/index.html
-          cp rahi-elite-logo.jpg site/rahi-elite-logo.jpg
+          cp rahi-elite-logo.svg site/rahi-elite-logo.svg
 
       - name: Upload V11 website
         uses: actions/upload-pages-artifact@v3
