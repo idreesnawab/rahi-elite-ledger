@@ -8,6 +8,7 @@ declare
   ev public.vouchers;
   linked_count integer;
 begin
+  insert into auth.users(id) values ('11111111-1111-4111-8111-111111111111') on conflict do nothing;
   insert into public.branches default values returning id into b;
 
   select * into pv from public.create_v11_voucher(b,'Payment Voucher','2026-12-25',1250,'PKR','Test Supplier','Supplier payment','Accounts Payable','Cash','Cash','PV-TEST');
