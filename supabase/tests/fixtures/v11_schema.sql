@@ -46,7 +46,7 @@ create table public.branch_memberships(
  id uuid primary key default gen_random_uuid(), branch_id uuid references public.branches(id),
  user_id uuid references auth.users(id), role text, is_active boolean default true
 );
-create table public.tickets(id uuid primary key default gen_random_uuid(),branch_id uuid,customer_id uuid);
+create table public.tickets(id uuid primary key default gen_random_uuid(),branch_id uuid,customer_id uuid,booking_id uuid);
 create table public.visas(id uuid primary key default gen_random_uuid(),branch_id uuid,customer_id uuid);
 create table public.umrah_cases(id uuid primary key default gen_random_uuid(),branch_id uuid,customer_id uuid);
 create table public.suppliers(id uuid primary key default gen_random_uuid(),branch_id uuid,name text);
