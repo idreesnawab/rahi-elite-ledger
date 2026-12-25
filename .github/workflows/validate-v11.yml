@@ -59,12 +59,6 @@ jobs:
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/refund_table_privileges.sql
       - name: Apply granular branch member permissions
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225153000_v11_branch_member_granular_permissions.sql
-      - name: Apply voucher management migration
-        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225150000_v11_voucher_management.sql
-      - name: Apply secure voucher restore migration
-        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225151000_v11_voucher_restore_security.sql
-      - name: Verify voucher permissions and accounting linkage
-        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/voucher_management.sql
       - name: Verify granular permission schema and anonymous denial
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/granular_permissions.sql
       - name: Align accounting RPCs with granular member permissions
@@ -77,6 +71,12 @@ jobs:
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/foreign_key_indexes.sql
       - name: Consolidate overlapping authenticated RLS policies
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225173000_v11_consolidate_overlapping_rls_policies.sql
+      - name: Apply voucher management migration
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225180000_v11_voucher_management.sql
+      - name: Apply secure voucher restore migration
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225181000_v11_voucher_restore_security.sql
+      - name: Verify voucher permissions and accounting linkage
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/voucher_management.sql
       - name: Verify consolidated RLS policy semantics
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/consolidated_rls_policies.sql
       - name: Test refund, payment idempotency and branch transfers
