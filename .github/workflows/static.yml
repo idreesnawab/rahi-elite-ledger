@@ -48,4 +48,4 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
-# Deployment trigger: deploy the latest validated V11 source, including invoice reconciliation checks.
+# Deployment trigger: deploy validated V11 source with hardened backup restore.
