@@ -1,6 +1,7 @@
 do $$ begin create role anon; exception when duplicate_object then null; end $$;
 do $$ begin create role authenticated; exception when duplicate_object then null; end $$;
-do $$ begin create role service_role; exception when duplicate_object then null; end $$;
+do $ begin create role service_role; exception when duplicate_object then null; end $;
+alter default privileges in schema public grant execute on functions to anon, authenticated;
 create schema if not exists auth;
 create table auth.users(id uuid primary key);
 create or replace function auth.uid() returns uuid language sql stable as $function$ select '11111111-1111-4111-8111-111111111111'::uuid $function$;
