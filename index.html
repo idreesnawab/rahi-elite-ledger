@@ -160,11 +160,11 @@ async function newRefund(invoiceId){
  const inv=invoices.find(x=>x.id===invoiceId);if(!inv)return;
  const eligible=payments.filter(p=>p.invoice_id===invoiceId).map(p=>({...p,refunded:customerRefunds.filter(r=>r.payment_id===p.id).reduce((n,r)=>n+Number(r.amount||0),0)})).filter(p=>Number(p.amount||0)-p.refunded>0);
  if(!eligible.length)return message('No refundable customer payment is available for this invoice.',true);
- const choices=eligible.map((p,i)=>`${i+1}) ${p.payment_date||''} • ${money(p.amount-p.refunded)} ${p.currency||'PKR'} • ${p.payment_method||'Payment'}`).join('\\n');
- const pick=prompt('Choose the original payment to refund:\\n'+choices,'1');if(pick===null)return;
+ const choices=eligible.map((p,i)=>`${i+1}) ${p.payment_date||''} • ${money(p.amount-p.refunded)} ${p.currency||'PKR'} • ${p.payment_method||'Payment'}`).join('\n');
+ const pick=prompt('Choose the original payment to refund:\n'+choices,'1');if(pick===null)return;
  const payment=eligible[Number(pick)-1];if(!payment)return message('Select a valid payment number.',true);
  const max=Number(payment.amount||0)-payment.refunded;
- const raw=prompt('Maximum refundable: '+money(max)+' '+(payment.currency||'PKR')+'\\nEnter refund amount:');if(raw===null)return;
+ const raw=prompt('Maximum refundable: '+money(max)+' '+(payment.currency||'PKR')+'\nEnter refund amount:');if(raw===null)return;
  const amount=Number(raw);if(!Number.isFinite(amount)||amount<=0||amount>max)return message('Enter a valid amount not exceeding the refundable payment balance.',true);
  const method=prompt('Refund method (Cash / Bank Transfer / JazzCash / EasyPaisa):','Cash');if(method===null)return;
  const reference=prompt('Reference (optional):','')??'';
@@ -253,7 +253,7 @@ async function deleteInvoice(id){if(payments.some(p=>p.invoice_id===id))return m
 async function receiveCustomerPayment(id){
  const inv=invoices.find(x=>x.id===id);if(!inv)return;
  const due=Number(inv.amount||0)-Number(inv.paid||0);if(due<=0)return message('This invoice has no outstanding balance.',true);
- const raw=prompt('Outstanding: '+money(due)+' '+(inv.currency||'PKR')+'\\nEnter payment amount:');if(raw===null)return;
+ const raw=prompt('Outstanding: '+money(due)+' '+(inv.currency||'PKR')+'\nEnter payment amount:');if(raw===null)return;
  const amount=Number(raw);if(!Number.isFinite(amount)||amount<=0||amount>due)return message('Enter a valid amount not exceeding the outstanding balance.',true);
  const method=prompt('Payment method (Cash / Bank Transfer / JazzCash / EasyPaisa):','Cash');if(method===null)return;
  const reference=prompt('Reference (optional):','')??'';
