@@ -97,3 +97,8 @@ begin
   return '{}'::jsonb;
 end;
 $f$;
+
+-- Include audit-user columns present in the live V11 schema for index migration tests.
+alter table public.supplier_bills add column if not exists created_by uuid;
+alter table public.supplier_payments add column if not exists created_by uuid;
+alter table public.umrah_cases add column if not exists created_by uuid;
