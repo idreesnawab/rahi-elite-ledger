@@ -49,3 +49,5 @@ jobs:
         uses: actions/deploy-pages@v4
 
 # Deployment trigger: publish V11 granular member permissions after validated CI checks.
+
+# Deployment trigger: publish customer refund management UI after development validation.
