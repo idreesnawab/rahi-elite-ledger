@@ -52,3 +52,50 @@ create table public.umrah_cases(id uuid primary key default gen_random_uuid(),br
 create table public.suppliers(id uuid primary key default gen_random_uuid(),branch_id uuid,name text);
 create table public.supplier_bills(id uuid primary key default gen_random_uuid(),branch_id uuid,supplier_id uuid);
 create table public.supplier_payments(id uuid primary key default gen_random_uuid(),branch_id uuid,supplier_id uuid);
+
+-- Minimal SECURITY DEFINER accounting RPCs used to test permission-guard migrations.
+create table public.supplier_payments(id uuid, branch_id uuid);
+create table public.supplier_bills(id uuid, branch_id uuid);
+create or replace function public.create_supplier_bill(p_supplier_id uuid,p_bill_no text,p_bill_date date,p_amount numeric,p_currency text,p_notes text)
+returns jsonb language plpgsql security definer as $f$
+declare v_branch_id uuid;
+begin
+  if not public.v11_can_manage_branch(v_branch_id) then raise exception 'Manager or owner access required'; end if;
+  return '{}'::jsonb;
+end;
+$f$;
+create or replace function public.pay_supplier_bill(p_bill_id uuid,p_amount numeric,p_payment_date date,p_payment_method text,p_reference text,p_notes text,p_request_id uuid)
+returns jsonb language plpgsql security definer as $f$
+declare v_existing public.supplier_payments%rowtype; v_bill public.supplier_bills%rowtype;
+begin
+  if not public.v11_can_manage_branch(v_existing.branch_id) then raise exception 'Branch access denied'; end if;
+  if not public.v11_can_manage_branch(v_bill.branch_id) then raise exception 'Manager or owner access required'; end if;
+  return '{}'::jsonb;
+end;
+$f$;
+create or replace function public.receive_customer_payment(p_invoice_id uuid,p_amount numeric,p_payment_date date,p_payment_method text,p_reference text,p_notes text)
+returns jsonb language plpgsql security definer as $f$
+declare v_invoice public.invoices%rowtype;
+begin
+  if not public.v11_can_manage_branch(v_invoice.branch_id) then raise exception 'Manager or owner access required'; end if;
+  return '{}'::jsonb;
+end;
+$f$;
+create or replace function public.receive_customer_payment(p_invoice_id uuid,p_amount numeric,p_payment_date date,p_payment_method text,p_reference text,p_notes text,p_request_id uuid)
+returns jsonb language plpgsql security definer as $f$
+declare v_invoice public.invoices%rowtype; v_existing record;
+begin
+  if not public.v11_can_manage_branch(v_existing.branch_id) then raise exception 'Branch access denied'; end if;
+  if not public.v11_can_manage_branch(v_invoice.branch_id) then raise exception 'Manager or owner access required'; end if;
+  return '{}'::jsonb;
+end;
+$f$;
+create or replace function public.refund_customer_payment(p_payment_id uuid,p_amount numeric,p_refund_date date,p_payment_method text,p_reference text,p_notes text,p_request_id uuid)
+returns jsonb language plpgsql security definer as $f$
+declare v_existing_branch uuid; v_payment record;
+begin
+  if not public.v11_can_manage_branch(v_existing_branch) then raise exception 'Branch access denied'; end if;
+  if not public.v11_can_manage_branch(v_payment.branch_id) then raise exception 'Manager or owner access required'; end if;
+  return '{}'::jsonb;
+end;
+$f$;
