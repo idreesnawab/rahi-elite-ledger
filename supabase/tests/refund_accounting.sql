@@ -52,3 +52,27 @@ begin
   if v_count<>2 then raise exception 'Branch transfer ledger posting test failed'; end if;
 end;
 $$;
+
+do $$
+begin
+  if has_function_privilege('anon','public.receive_customer_payment(uuid,numeric,date,text,text)','EXECUTE') then
+    raise exception 'Anonymous access remains on legacy customer payment RPC';
+  end if;
+  if has_function_privilege('anon','public.receive_customer_payment(uuid,numeric,date,text,text,uuid)','EXECUTE') then
+    raise exception 'Anonymous access remains on idempotent customer payment RPC';
+  end if;
+  if has_function_privilege('anon','public.refund_customer_payment(uuid,numeric,date,text,text,text,uuid)','EXECUTE') then
+    raise exception 'Anonymous access remains on customer refund RPC';
+  end if;
+  if has_function_privilege('anon','public.restore_customer_refund_record(jsonb)','EXECUTE') then
+    raise exception 'Anonymous access remains on customer refund restore RPC';
+  end if;
+  if has_function_privilege('anon','public.protect_customer_refund_parent_links()','EXECUTE')
+     or has_function_privilege('authenticated','public.protect_customer_refund_parent_links()','EXECUTE') then
+    raise exception 'Trigger-only refund guard is directly executable';
+  end if;
+  if not has_function_privilege('authenticated','public.refund_customer_payment(uuid,numeric,date,text,text,text,uuid)','EXECUTE') then
+    raise exception 'Authenticated users cannot execute the refund RPC';
+  end if;
+end;
+$$;
