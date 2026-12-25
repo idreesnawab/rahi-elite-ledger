@@ -16,7 +16,7 @@ BEGIN
     AND (has_table_privilege('anon', format('%I.%I', t.schemaname, t.tablename), 'SELECT')
       OR has_table_privilege('anon', format('%I.%I', t.schemaname, t.tablename), 'INSERT')
       OR has_table_privilege('anon', format('%I.%I', t.schemaname, t.tablename), 'UPDATE')
-      OR has_table_privilege('anon', format('%I.%I', t.schemaname, t.tablename), 'DELETE');
+      OR has_table_privilege('anon', format('%I.%I', t.schemaname, t.tablename), 'DELETE'));
   IF v_count > 0 THEN
     RAISE EXCEPTION 'Security audit failed: anon has direct privileges on % public tables', v_count;
   END IF;
