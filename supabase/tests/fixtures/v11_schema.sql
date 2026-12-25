@@ -106,3 +106,18 @@ $f$;
 alter table public.supplier_bills add column if not exists created_by uuid;
 alter table public.supplier_payments add column if not exists created_by uuid;
 alter table public.umrah_cases add column if not exists created_by uuid;
+
+
+-- The fixture represents the pre-existing production V11 schema. In production,
+-- these baseline tables already have RLS enabled; model that baseline here so
+-- the final audit tests regressions rather than failing on an incomplete fixture.
+DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT schemaname, tablename
+           FROM pg_tables
+           WHERE schemaname = 'public'
+  LOOP
+    EXECUTE format('ALTER TABLE %I.%I ENABLE ROW LEVEL SECURITY', r.schemaname, r.tablename);
+  END LOOP;
+END $$;
