@@ -142,17 +142,18 @@ input,select,textarea{width:100%;padding:11px 12px;border:1px solid #d5dce5;bord
 <section id="reportsTab" class="panel hidden">
  <div class="topline"><div><h2>Financial Reports</h2><div class="muted">Professional Profit & Loss • Based on posted transactions only</div></div><button class="light no-print" onclick="printReports()">Print / Save PDF</button></div>
  <div class="report-toolbar no-print">
+  <div><label>Report Type</label><select id="reportType" onchange="renderReports()"><option value="daily">Daily Report</option><option value="monthly">Monthly Report</option><option value="yearly">Yearly Report</option><option value="sales">Sales Report</option><option value="expense">Expense Report</option><option value="pnl">Profit &amp; Loss</option><option value="customer">Customer Report</option><option value="supplier">Supplier Report</option><option value="refund">Refund Report</option></select></div>
   <div><label>Report Period</label><select id="reportPeriod" onchange="applyReportPeriod()"><option value="month">This Month</option><option value="today">Today</option><option value="year">This Year</option><option value="all">All Time</option><option value="custom">Custom Range</option></select></div>
   <div><label>From Date</label><input id="reportFrom" type="date" onchange="renderReports()"></div>
   <div><label>To Date</label><input id="reportTo" type="date" onchange="renderReports()"></div>
   <div><label>Currency</label><select id="reportCurrency" onchange="renderReports()"><option value="ALL">All currencies</option><option>PKR</option><option>SAR</option><option>USD</option></select></div>
-  <div><button class="gold" style="width:100%" onclick="renderReports()">Generate Report</button></div>
+  <div class="actions"><button class="gold" onclick="renderReports()">Generate</button><button class="light" onclick="downloadReportCsv()">Export CSV</button></div>
  </div>
- <div id="reportPeriodLabel" class="hint">Select a period to view financial performance.</div>
+ <div id="reportPeriodLabel" class="hint">Select a report and period to view business performance.</div>
  <div id="invoiceReconciliation"></div>
  <div id="reportCurrencySections"></div>
- <h3>Transaction Details</h3><div class="tablewrap"><table><thead><tr><th>Date</th><th>Type</th><th>Description</th><th>Category</th><th>Currency</th><th>Amount</th></tr></thead><tbody id="reportRows"></tbody></table></div>
- <p class="muted">Accounting rule: Invoice totals are not counted as income. Income and expenses are taken only from the Transactions ledger, preventing double counting of customer receipts and supplier payments.</p>
+ <h3 id="reportTableTitle">Report Details</h3><div class="tablewrap"><table><thead><tr id="reportHead"></tr></thead><tbody id="reportRows"></tbody></table></div>
+ <p class="muted">Accounting rule: Sales are taken from invoices; cash income and expenses are taken from posted transactions. Refunds are shown separately. Cash/Bank transfers are excluded from income and expense totals. PKR, SAR and USD are always calculated separately.</p>
 </section>
 <section id="backupTab" class="panel hidden">
  <div class="topline"><div><h2>Data Backup & Restore</h2><div class="muted">Secure JSON backup of your agency records</div></div><span class="pill">V11 Backup</span></div>
@@ -638,7 +639,13 @@ function printInvoice(id){const i=invoices.find(x=>x.id===id);if(!i)return;const
 function monthStart(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-01`;}
 function yearStart(){return `${new Date().getFullYear()}-01-01`;}
 function applyReportPeriod(){const p=$('reportPeriod').value,t=today();if(p==='today'){$('reportFrom').value=t;$('reportTo').value=t;}else if(p==='month'){$('reportFrom').value=monthStart();$('reportTo').value=t;}else if(p==='year'){$('reportFrom').value=yearStart();$('reportTo').value=t;}else if(p==='all'){$('reportFrom').value='';$('reportTo').value='';}renderReports();}
-function reportData(){const from=$('reportFrom').value,to=$('reportTo').value,cur=$('reportCurrency').value;return transactions.filter(t=>{const d=String(t.transaction_date||t.created_at||'').slice(0,10),c=t.currency||'PKR';return t.category!=='Cash/Bank Transfer'&&(!from||d>=from)&&(!to||d<=to)&&(cur==='ALL'||c===cur);}).sort((a,b)=>String(b.transaction_date||'').localeCompare(String(a.transaction_date||'')));}
+let reportExportRows=[];
+function reportInRange(date){const d=String(date||'').slice(0,10),from=$('reportFrom').value,to=$('reportTo').value;return (!from||d>=from)&&(!to||d<=to);}
+function reportCurrencyOk(currency){const selected=$('reportCurrency').value;return selected==='ALL'||(currency||'PKR')===selected;}
+function reportData(){return transactions.filter(t=>{const d=t.transaction_date||t.created_at,c=t.currency||'PKR';return t.category!=='Cash/Bank Transfer'&&!t.cashbook_transfer_id&&reportInRange(d)&&reportCurrencyOk(c);}).sort((a,b)=>String(b.transaction_date||b.created_at||'').localeCompare(String(a.transaction_date||a.created_at||'')));}
+function reportTable(headers,rows){reportExportRows=[headers,...rows];$('reportHead').innerHTML=headers.map(h=>'<th>'+esc(h)+'</th>').join('');$('reportRows').innerHTML=rows.map(row=>'<tr>'+row.map(v=>'<td>'+esc(v??'—')+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="'+headers.length+'">No records found for this report and date range.</td></tr>';}
+function reportMoney(cur,n){return (cur||'PKR')+' '+money(n);}
+function reportTotalsCards(items){$('reportCurrencySections').innerHTML=items.map(x=>'<div class="currency-heading">'+esc(x.currency)+' PERFORMANCE</div><div class="grid">'+x.cards.map(c=>'<div class="report-card '+esc(c.kind||'')+'"><small>'+esc(c.label)+'</small><strong>'+esc(reportMoney(x.currency,c.value))+'</strong></div>').join('')+'</div>').join('')||'<div class="hint">No financial records found for the selected filters.</div>';}
 function renderInvoiceReconciliation(){
  const el=$('invoiceReconciliation');if(!el)return;
  const mismatches=invoices.map(inv=>{
@@ -650,9 +657,80 @@ function renderInvoiceReconciliation(){
  if(!mismatches.length){el.innerHTML='<div class="hint">Invoice reconciliation: recorded receipts and refunds match all invoice paid balances.</div>';return;}
  el.innerHTML='<div class="notice"><b>Invoice reconciliation needs review.</b> '+mismatches.length+' invoice(s) have a difference between the invoice paid balance and recorded receipts after refunds. No financial data has been changed automatically. Verify the original receipts before making corrections.</div><div class="tablewrap"><table><thead><tr><th>Invoice</th><th>Currency</th><th>Invoice Paid</th><th>Receipts</th><th>Refunds</th><th>Difference</th></tr></thead><tbody>'+mismatches.map(x=>'<tr><td>'+esc(x.inv.invoice_no||'—')+'</td><td>'+esc(x.inv.currency||'PKR')+'</td><td>'+money(x.invoicePaid)+'</td><td>'+money(x.received)+'</td><td>'+money(x.refunded)+'</td><td><b>'+money(Math.abs(x.difference))+' '+(x.difference>0?'paid balance exceeds receipt history':'receipt history exceeds paid balance')+'</b></td></tr>').join('')+'</tbody></table></div>';
 }
-function renderReports(){if(!$('reportRows'))return;const rows=reportData(),currencies=[...new Set(rows.map(t=>t.currency||'PKR'))].sort(),from=$('reportFrom').value,to=$('reportTo').value;$('reportPeriodLabel').textContent=`Period: ${from||'Beginning'} to ${to||'Today'} • ${rows.length} transaction(s) • Income and expenses from transaction ledger.`;renderInvoiceReconciliation();$('reportCurrencySections').innerHTML=currencies.map(cur=>{const group=rows.filter(t=>(t.currency||'PKR')===cur),income=group.filter(t=>String(t.type).toLowerCase()==='income').reduce((s,t)=>s+Number(t.amount||0),0),expense=group.filter(t=>String(t.type).toLowerCase()==='expense').reduce((s,t)=>s+Number(t.amount||0),0),net=income-expense;return `<div class="currency-heading">${esc(cur)} PERFORMANCE</div><div class="grid"><div class="report-card"><small>Total Income</small><strong>${esc(cur)} ${money(income)}</strong></div><div class="report-card expense"><small>Total Expenses</small><strong>${esc(cur)} ${money(expense)}</strong></div><div class="report-card ${net>=0?'profit':'loss'}"><small>${net>=0?'Net Profit':'Net Loss'}</small><strong>${esc(cur)} ${money(Math.abs(net))}</strong></div></div>`}).join('')||'<div class="hint">No transactions found for this period.</div>';$('reportRows').innerHTML=rows.map(t=>`<tr><td>${esc(t.transaction_date||'')}</td><td><span class="pill">${esc(t.type)}</span></td><td>${esc(t.description)}</td><td>${esc(t.category||'—')}</td><td>${esc(t.currency||'PKR')}</td><td><b>${money(t.amount)}</b></td></tr>`).join('')||'<tr><td colspan="6">No transactions in selected period.</td></tr>';}
+function renderReports(){
+ if(!$('reportRows'))return;
+ const type=$('reportType')?.value||'daily',from=$('reportFrom').value,to=$('reportTo').value,cur=$('reportCurrency').value,tx=reportData();
+ const range=(from||'Beginning')+' to '+(to||'Today');
+ $('reportPeriodLabel').textContent='Report: '+$('reportType').selectedOptions[0].text+' • Period: '+range+' • Currency: '+(cur==='ALL'?'All (separate totals)':cur);
+ $('invoiceReconciliation').innerHTML='';
+ let headers=[],rows=[],cards=[],title='Report Details';
+ const currencies=cur==='ALL'?['PKR','SAR','USD']:[cur];
+ const sum=(arr,key)=>arr.reduce((n,x)=>n+Number(x[key]||0),0);
+ if(['daily','monthly','yearly'].includes(type)){
+  const fmt=d=>{const v=String(d||'').slice(0,10);if(type==='daily')return v;if(type==='monthly')return v.slice(0,7);return v.slice(0,4);};
+  const groups=new Map();
+  tx.forEach(t=>{const key=fmt(t.transaction_date||t.created_at);if(!key)return;const id=key+'|'+(t.currency||'PKR');if(!groups.has(id))groups.set(id,{period:key,currency:t.currency||'PKR',income:0,expense:0,count:0});const g=groups.get(id);if(String(t.type).toLowerCase()==='income')g.income+=Number(t.amount||0);else if(String(t.type).toLowerCase()==='expense')g.expense+=Number(t.amount||0);g.count++;});
+  const data=[...groups.values()].sort((a,b)=>b.period.localeCompare(a.period)||a.currency.localeCompare(b.currency));
+  headers=['Period','Currency','Income','Expenses','Net Profit / Loss','Transactions'];
+  rows=data.map(x=>[x.period,x.currency,money(x.income),money(x.expense),money(Math.abs(x.income-x.expense))+(x.income-x.expense<0?' (Loss)':' (Profit)'),x.count]);
+  cards=currencies.map(c=>{const g=data.filter(x=>x.currency===c),inc=sum(g,'income'),exp=sum(g,'expense');return {currency:c,cards:[{label:'Total Income',value:inc},{label:'Total Expenses',value:exp,kind:'expense'},{label:inc>=exp?'Net Profit':'Net Loss',value:Math.abs(inc-exp),kind:inc>=exp?'profit':'loss'}]};});
+  title=type==='daily'?'Daily Report':type==='monthly'?'Monthly Report':'Yearly Report';
+ }else if(type==='sales'){
+  const data=invoices.filter(x=>reportInRange(x.issue_date||x.created_at)&&reportCurrencyOk(x.currency||'PKR')).sort((a,b)=>String(b.issue_date||'').localeCompare(String(a.issue_date||'')));
+  const names=new Map(customers.map(c=>[c.id,c.name]));
+  headers=['Date','Invoice No.','Customer','Currency','Sales Amount','Paid','Outstanding'];
+  rows=data.map(x=>[x.issue_date||'',x.invoice_no||'',names.get(x.customer_id)||'—',x.currency||'PKR',money(x.amount),money(x.paid),money(Math.max(0,Number(x.amount||0)-Number(x.paid||0)))]);
+  cards=currencies.map(c=>{const g=data.filter(x=>(x.currency||'PKR')===c),sales=sum(g,'amount'),paid=sum(g,'paid');return {currency:c,cards:[{label:'Total Sales / Invoiced',value:sales},{label:'Paid Against Invoices',value:paid},{label:'Outstanding Invoices',value:Math.max(0,sales-paid),kind:'expense'}]};});
+  title='Sales Report';
+ }else if(type==='expense'){
+  const data=tx.filter(t=>String(t.type).toLowerCase()==='expense');
+  headers=['Date','Description','Category','Account','Payment Method','Reference','Currency','Amount'];
+  rows=data.map(t=>[t.transaction_date||'',t.description||'',t.category||'',t.account_name||t.account_type||'Cash',t.payment_method||'',t.reference||'',t.currency||'PKR',money(t.amount)]);
+  cards=currencies.map(c=>({currency:c,cards:[{label:'Total Expenses',value:sum(data.filter(x=>(x.currency||'PKR')===c),'amount'),kind:'expense'},{label:'Expense Entries',value:data.filter(x=>(x.currency||'PKR')===c).length}]}));
+  title='Expense Report';
+ }else if(type==='pnl'){
+  const income=tx.filter(t=>String(t.type).toLowerCase()==='income'),expense=tx.filter(t=>String(t.type).toLowerCase()==='expense');
+  cards=currencies.map(c=>{const inc=sum(income.filter(x=>(x.currency||'PKR')===c),'amount'),exp=sum(expense.filter(x=>(x.currency||'PKR')===c),'amount'),net=inc-exp;return {currency:c,cards:[{label:'Total Income',value:inc},{label:'Total Expenses',value:exp,kind:'expense'},{label:net>=0?'Net Profit':'Net Loss',value:Math.abs(net),kind:net>=0?'profit':'loss'}]};});
+  headers=['Date','Type','Description','Category','Account','Currency','Amount'];
+  rows=tx.map(t=>[t.transaction_date||'',t.type||'',t.description||'',t.category||'',t.account_name||t.account_type||'Cash',t.currency||'PKR',money(t.amount)]);
+  title='Profit & Loss';
+  renderInvoiceReconciliation();
+ }else if(type==='customer'){
+  const inv=invoices.filter(x=>reportInRange(x.issue_date||x.created_at)&&reportCurrencyOk(x.currency||'PKR'));
+  const pay=payments.filter(x=>reportInRange(x.payment_date||x.created_at)&&reportCurrencyOk(x.currency||'PKR'));
+  const refunds=customerRefunds.filter(x=>reportInRange(x.refund_date||x.created_at)&&reportCurrencyOk(x.currency||'PKR'));
+  const ids=[...new Set([...inv.map(x=>x.customer_id),...pay.map(x=>x.customer_id),...refunds.map(x=>x.customer_id)].filter(Boolean))];
+  const names=new Map(customers.map(c=>[c.id,c.name]));
+  headers=['Customer','Currency','Invoices','Received','Refunded','Net Received','Net Balance Due'];
+  rows=[];
+  ids.forEach(id=>currencies.forEach(c=>{const a=inv.filter(x=>x.customer_id===id&&(x.currency||'PKR')===c),b=pay.filter(x=>x.customer_id===id&&(x.currency||'PKR')===c),r=refunds.filter(x=>x.customer_id===id&&(x.currency||'PKR')===c);if(!a.length&&!b.length&&!r.length)return;const billed=sum(a,'amount'),received=sum(b,'amount'),refunded=sum(r,'amount'),net=received-refunded;rows.push([names.get(id)||'Unknown Customer',c,money(billed),money(received),money(refunded),money(net),money(billed-net)]);}));
+  cards=currencies.map(c=>{const g=rows.filter(x=>x[1]===c);return {currency:c,cards:[{label:'Customer Invoices',value:g.reduce((n,x)=>n+Number(String(x[2]).replace(/,/g,'')),0)},{label:'Net Received',value:g.reduce((n,x)=>n+Number(String(x[5]).replace(/,/g,'')),0)},{label:'Net Balance Due',value:g.reduce((n,x)=>n+Number(String(x[6]).replace(/,/g,'')),0),kind:'expense'}]};});
+  title='Customer Report';
+ }else if(type==='supplier'){
+  const data=supplierSummaries.filter(x=>reportCurrencyOk(x.currency||'PKR')).sort((a,b)=>String(a.supplier_name).localeCompare(String(b.supplier_name)));
+  headers=['Supplier','Service','Currency','Total Bills','Total Paid','Outstanding Balance','Bill Count'];
+  rows=data.map(x=>[x.supplier_name||'',x.service||'',x.currency||'PKR',money(x.total_bills),money(x.total_paid),money(x.outstanding_balance),x.total_bill_count||0]);
+  cards=currencies.map(c=>{const g=data.filter(x=>(x.currency||'PKR')===c);return {currency:c,cards:[{label:'Supplier Bills (All Time)',value:sum(g,'total_bills')},{label:'Supplier Payments (All Time)',value:sum(g,'total_paid')},{label:'Current Outstanding',value:sum(g,'outstanding_balance'),kind:'expense'}]};});
+  title='Supplier Report — Current Ledger Balances';
+ }else if(type==='refund'){
+  const data=customerRefunds.filter(x=>reportInRange(x.refund_date||x.created_at)&&reportCurrencyOk(x.currency||'PKR')).sort((a,b)=>String(b.refund_date||'').localeCompare(String(a.refund_date||'')));
+  const names=new Map(customers.map(c=>[c.id,c.name])),invoiceNos=new Map(invoices.map(x=>[x.id,x.invoice_no]));
+  headers=['Date','Customer','Invoice','Currency','Refund Amount','Method','Reference','Notes'];
+  rows=data.map(x=>[x.refund_date||'',names.get(x.customer_id)||'—',invoiceNos.get(x.invoice_id)||'—',x.currency||'PKR',money(x.amount),x.payment_method||'',x.reference||'',x.notes||'']);
+  cards=currencies.map(c=>{const g=data.filter(x=>(x.currency||'PKR')===c);return {currency:c,cards:[{label:'Total Refunds',value:sum(g,'amount'),kind:'expense'},{label:'Refund Records',value:g.length} ]};});
+  title='Refund Report';
+ }
+ $('reportTableTitle').textContent=title;
+ reportTotalsCards(cards);
+ reportTable(headers,rows);
+}
+function downloadReportCsv(){
+ if(!reportExportRows.length)return message('Generate a report before exporting.',true);
+ const csv=reportExportRows.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');
+ const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+ a.href=url;a.download='RAHI_ELITE_'+($('reportType').value||'report').toUpperCase()+'_'+today()+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+}
 function printReports(){renderReports();window.print();}
-
 /* V9 JSON BACKUP AND NON-DESTRUCTIVE RESTORE */
 function backupTables(){return {customers,transactions,vouchers,bookings,suppliers,invoices,customer_payments:payments,customer_refunds:customerRefunds,supplier_bills:supplierBills,supplier_payments:supplierPayments,cashbook_transfers:cashbookTransfers};}
 function renderBackupCounts(){$('bkCustomers').textContent=customers.length;$('bkTransactions').textContent=transactions.length;$('bkBookings').textContent=bookings.length;$('bkInvoices').textContent=invoices.length;$('bkRefunds').textContent=customerRefunds.length;$('bkSuppliers').textContent=suppliers.length;$('bkSupplierRecords').textContent=supplierBills.length+' / '+supplierPayments.length;}
