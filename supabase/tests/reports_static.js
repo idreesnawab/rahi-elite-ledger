@@ -18,7 +18,7 @@ for(const needle of [
   'function reportData()',
   'function renderReports()',
   'function downloadReportCsv()',
-  "t.category!=='Cash/Bank Transfer'&&!t.cashbook_transfer_id",
+  "t.category!=='Cash/Bank Transfer'&&t.category!=='Branch Transfer'&&!t.cashbook_transfer_id",
   "String(t.type).toLowerCase()==='income'",
   "String(t.type).toLowerCase()==='expense'",
   'supplierSummaries.filter',
