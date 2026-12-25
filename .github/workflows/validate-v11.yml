@@ -112,7 +112,7 @@ jobs:
 
       - name: Apply Umrah management migration
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225210000_v11_umrah_management.sql
-      - name: Verify Umrah groups, pilgrim records, arrangements and RLS
-        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/umrah_management.sql
       - name: Add indexes for Umrah foreign keys
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261225211000_v11_umrah_fk_indexes.sql
+      - name: Verify Umrah groups, pilgrim records, arrangements, RLS and indexes
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/umrah_management.sql
