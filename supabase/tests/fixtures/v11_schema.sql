@@ -30,6 +30,8 @@ create table public.branch_transfers(
  notes text, requested_by uuid, approved_by uuid, completed_by uuid, updated_at timestamptz default now()
 );
 
+create or replace function public.receive_customer_payment(uuid,numeric,date,text,text,text) returns jsonb language sql as $legacy$ select '{}'::jsonb $legacy$;
+
 create or replace function public.v11_can_manage_branch(uuid) returns boolean
 language sql stable as $$ select true $$;
 create or replace function public.is_owner() returns boolean
