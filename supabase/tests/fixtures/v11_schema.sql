@@ -36,7 +36,9 @@ create or replace function public.receive_customer_payment(uuid,numeric,date,tex
 create or replace function public.v11_can_manage_branch(uuid) returns boolean
 language sql stable as $$ select true $$;
 create or replace function public.is_owner() returns boolean
-language sql stable as $$ select true $$;
+language sql stable as $ select true $;
+create or replace function public.has_branch_access(p_branch_id uuid) returns boolean
+language sql stable as $ select true $;
 create or replace function public.v11_is_manager_for_branch(uuid) returns boolean
 language sql stable as $$ select true $$;
 
