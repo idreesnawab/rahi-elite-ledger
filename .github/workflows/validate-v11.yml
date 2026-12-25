@@ -127,3 +127,7 @@ jobs:
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/final_audit_cashbook_permissions_indexes.sql
       - name: Final public schema security gate
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/security_final_audit.sql
+      - name: Restrict obsolete non-idempotent customer payment RPC
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226220000_v11_restrict_legacy_customer_payment_rpc.sql
+      - name: Verify legacy customer payment RPC privileges
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/legacy_customer_payment_rpc_privileges.sql
