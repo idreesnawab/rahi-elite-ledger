@@ -170,18 +170,19 @@ async function newRefund(invoiceId){
  const reference=prompt('Reference (optional):','')??'';
  const notes=prompt('Notes (optional):','')??'';
  if(customerRefundInProgress)return message('A customer refund is already being processed.',true);
+ const receiptWindow=window.open('','_blank');
  customerRefundInProgress=true;
  try{
   const requestId=(window.crypto&&window.crypto.randomUUID)?window.crypto.randomUUID():('xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&3|8)).toString(16);}));
   const {data,error}=await db.rpc('refund_customer_payment',{p_payment_id:payment.id,p_amount:amount,p_refund_date:today(),p_payment_method:method,p_reference:reference,p_notes:notes,p_request_id:requestId});
-  if(error)return message('Refund failed: '+error.message,true);
+  if(error){if(receiptWindow)receiptWindow.close();return message('Refund failed: '+error.message,true);}
   await refreshAll();message('Refund recorded. Expense, customer balance and refund history updated.');
-  if(data?.refund_id)printCustomerRefund(data.refund_id);
+  if(data?.refund_id)printCustomerRefund(data.refund_id,receiptWindow);
  }finally{customerRefundInProgress=false;}
 }
-function printCustomerRefund(id){
- const r=customerRefunds.find(x=>x.id===id);if(!r)return;
- const c=customers.find(x=>x.id===r.customer_id),i=invoices.find(x=>x.id===r.invoice_id),w=window.open('','_blank');
+function printCustomerRefund(id,w){
+ const r=customerRefunds.find(x=>x.id===id);if(!r){if(w)w.close();return;}
+ const c=customers.find(x=>x.id===r.customer_id),i=invoices.find(x=>x.id===r.invoice_id);w=w||window.open('','_blank');
  if(!w)return message('Allow pop-ups to print refund receipt.',true);
  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Customer Refund Receipt</title><style>body{font:14px Arial;padding:30px;color:#10233f}header{text-align:center;border-bottom:3px solid #b8862b;padding-bottom:12px}table{width:100%;border-collapse:collapse;margin-top:20px}td{border:1px solid #ddd;padding:12px}</style></head><body><header><img src="rahi-elite-logo.svg" alt="RAHI ELITE TRAVEL AGENCY" style="width:86px;height:86px;object-fit:contain;display:block;margin:0 auto 8px" /><h1>RAHI ELITE TRAVEL AGENCY</h1><p>03036520008 | 03496520004</p><p>2nd Floor, Makkah Tower, Main Bazar, Timergara, Lower Dir</p><h2>CUSTOMER REFUND RECEIPT</h2></header><p><b>Customer:</b> ${esc(c?.name||'')}</p><p><b>Invoice:</b> ${esc(i?.invoice_no||'')}</p><table><tr><td>Date</td><td>${esc(r.refund_date)}</td></tr><tr><td>Refunded</td><td>${esc(r.currency)} ${money(r.amount)}</td></tr><tr><td>Method</td><td>${esc(r.payment_method||'')}</td></tr><tr><td>Reference</td><td>${esc(r.reference||'')}</td></tr><tr><td>Notes</td><td>${esc(r.notes||'')}</td></tr></table><script>window.onload=()=>window.print();<\\/script></body></html>`);
  w.document.close();
