@@ -3,6 +3,7 @@ const checks=[
  ['Currency management tab',/data-tab="currency"/],
  ['PKR SAR USD dashboard totals',/currencyDashboard/],
  ['Exchange rate history',/currency_exchange_rates/],
+ ['Cross-currency conversion via PKR',/cross rate via PKR/],
  ['Manual exchange rate save',/saveCurrencyRate\(/],
  ['Currency converter',/convertCurrency\(/],
  ['Branch scoped rate loading',/eq\('branch_id',activeBranchId\)/],
