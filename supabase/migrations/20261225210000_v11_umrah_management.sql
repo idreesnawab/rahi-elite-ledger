@@ -1,5 +1,5 @@
 -- Full Umrah case, pilgrim, group and travel-arrangement management.
-alter table public.umrah_cases add column if not exists group_id uuid, add column if not exists invoice_id uuid references public.invoices(id) on delete set null;
+alter table public.umrah_cases add column if not exists group_id uuid, add column if not exists invoice_id uuid;
 create table if not exists public.umrah_groups (
  id uuid primary key default gen_random_uuid(), branch_id uuid not null references public.branches(id) on delete cascade,
  group_no text not null, group_name text not null, departure_date date, return_date date, package_name text,
