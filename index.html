@@ -755,7 +755,7 @@ async function loadBackupHistory(){
  const {data,error}=await db.from('backup_history').select('id,action_type,file_name,file_size_bytes,record_count,table_counts,checksum_sha256,status,created_at').eq('branch_id',activeBranchId).order('created_at',{ascending:false}).limit(20);
  if(error){box.textContent='Backup history unavailable: '+error.message;return;}
  if(!data?.length){box.textContent='No backup history yet.';return;}
- box.innerHTML='<div class="table-wrap"><table><thead><tr><th>Date & Time</th><th>Type</th><th>File / Records</th><th>Status</th></tr></thead><tbody>'+data.map(x=>'<tr><td>'+esc(new Date(x.created_at).toLocaleString())+'</td><td>'+((x.action_type==='restore')?'Restore':'Backup')+'</td><td>'+esc(x.file_name)+'<br><small>'+Number(x.record_count||0)+' records • '+(Number(x.file_size_bytes||0)/1024).toFixed(1)+' KB</small></td><td>'+((x.status==='partial')?'Partial':'Completed')+'</td></tr>').join('')+'</tbody></table></div>';
+ box.innerHTML='<div class="tablewrap"><table><thead><tr><th>Date & Time</th><th>Type</th><th>File / Records</th><th>Status</th></tr></thead><tbody>'+data.map(x=>'<tr><td>'+esc(new Date(x.created_at).toLocaleString())+'</td><td>'+((x.action_type==='restore')?'Restore':'Backup')+'</td><td>'+esc(x.file_name)+'<br><small>'+Number(x.record_count||0)+' records • '+(Number(x.file_size_bytes||0)/1024).toFixed(1)+' KB</small></td><td>'+((x.status==='partial')?'Partial':'Completed')+'</td></tr>').join('')+'</tbody></table></div>';
 }
 async function downloadBackup(){
  if(!activeBranchId)return message('Select a branch first.',true);
