@@ -2,3 +2,10 @@ name: V11 source branch (deployment controlled from main)
 
 on:
   workflow_dispatch:
+
+jobs:
+  source-branch-notice:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm deployment is intentionally disabled on this branch
+        run: echo "V11 development branch is validation-only; production deployment is controlled from main."
