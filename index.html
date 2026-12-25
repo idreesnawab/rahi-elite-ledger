@@ -661,7 +661,7 @@ function renderReports(){
  if(!$('reportRows'))return;
  const type=$('reportType')?.value||'daily',from=$('reportFrom').value,to=$('reportTo').value,cur=$('reportCurrency').value,tx=reportData();
  const range=(from||'Beginning')+' to '+(to||'Today');
- $('reportPeriodLabel').textContent='Report: '+$('reportType').selectedOptions[0].text+' • Period: '+range+' • Currency: '+(cur==='ALL'?'All (separate totals)':cur);
+ $('reportPeriodLabel').textContent='Report: '+$('reportType').selectedOptions[0].text+' • Period: '+range+' • Currency: '+(cur==='ALL'?'All (separate totals)':cur)+(type==='supplier'?' • Current supplier balances cover all dates.':'');
  $('invoiceReconciliation').innerHTML='';
  let headers=[],rows=[],cards=[],title='Report Details';
  const currencies=cur==='ALL'?['PKR','SAR','USD']:[cur];
