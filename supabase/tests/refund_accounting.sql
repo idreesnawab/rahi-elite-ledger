@@ -14,6 +14,8 @@ declare
   v_transfer jsonb;
   v_transfer_id uuid;
   v_count integer;
+  v_restore_tx uuid;
+  v_restore_result jsonb;
 begin
   insert into auth.users(id) values(v_user) on conflict do nothing;
   insert into public.branches(is_active) values(true) returning id into v_from;
@@ -40,6 +42,37 @@ begin
   if v_paid<>300 or coalesce((v_refund_retry->>'duplicate')::boolean,false) is not true then
     raise exception 'Customer refund idempotency or invoice balance test failed';
   end if;
+
+  -- Exercise a genuine database restore of a historical refund row whose
+  -- accounting transaction and parent payment already exist in this test DB.
+  insert into public.transactions(type,category,description,amount,customer_id,transaction_date,currency,branch_id)
+  values('Expense','Customer Refund','Restored historical refund',50,v_customer,current_date,'PKR',v_from)
+  returning id into v_restore_tx;
+  v_restore_result := public.restore_customer_refund_record(jsonb_build_object(
+    'id','44444444-4444-4444-8444-444444444444',
+    'customer_id',v_customer,'invoice_id',v_invoice,'payment_id',v_payment_id,
+    'amount',50,'currency','PKR','refund_date',current_date,
+    'payment_method','Cash','reference','CI-RESTORE','notes','Restore roundtrip',
+    'transaction_id',v_restore_tx,'idempotency_key','55555555-5555-4555-8555-555555555555',
+    'branch_id',v_from,'created_by',v_user,'created_at',now()
+  ));
+  if coalesce((v_restore_result->>'restored')::boolean,false) is not true
+     or not exists(select 1 from public.customer_refunds where id='44444444-4444-4444-8444-444444444444' and amount=50 and transaction_id=v_restore_tx) then
+    raise exception 'Customer refund database restore did not recreate the historical row';
+  end if;
+  v_restore_result := public.restore_customer_refund_record(jsonb_build_object(
+    'id','44444444-4444-4444-8444-444444444444',
+    'customer_id',v_customer,'invoice_id',v_invoice,'payment_id',v_payment_id,
+    'amount',50,'currency','PKR','refund_date',current_date,
+    'payment_method','Cash','reference','CI-RESTORE','notes','Restore roundtrip',
+    'transaction_id',v_restore_tx,'idempotency_key','55555555-5555-4555-8555-555555555555',
+    'branch_id',v_from,'created_by',v_user,'created_at',now()
+  ));
+  if coalesce((v_restore_result->>'duplicate')::boolean,false) is not true then
+    raise exception 'Customer refund restore retry was not safely idempotent';
+  end if;
+  select paid into v_paid from public.invoices where id=v_invoice;
+  if v_paid<>300 then raise exception 'Restoring refund history must not replay invoice balance changes'; end if;
 
   v_transfer := public.v11_request_branch_transfer(v_from,v_to,100,'PKR',current_date,'CI transfer');
   v_transfer_id := (v_transfer->>'transfer_id')::uuid;
