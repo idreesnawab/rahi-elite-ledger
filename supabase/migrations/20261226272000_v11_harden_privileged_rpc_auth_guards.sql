@@ -207,4 +207,8 @@ BEGIN
 END;
 $function$;
 
+-- This SECURITY DEFINER function is a trigger-only validator, not an RPC.
+-- Trigger execution does not require callers to hold EXECUTE on the trigger function.
+REVOKE EXECUTE ON FUNCTION public.v11_validate_linked_branch_records() FROM PUBLIC, anon, authenticated;
+
 COMMIT;
