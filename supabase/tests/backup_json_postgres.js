@@ -69,6 +69,15 @@ for (const id of branchIds) {
   const b64 = Buffer.from(JSON.stringify({ id, branch_name: 'Isolated backup restore test branch', is_active: true })).toString('base64');
   sql.push(\`INSERT INTO public.branches(id,branch_name,is_active) SELECT x.id,x.branch_name,x.is_active FROM jsonb_populate_record(NULL::public.branches,convert_from(decode(\${quote(b64)},'base64'),'UTF8')::jsonb) x;\`);
 }
+const referencedUserIds = new Set();
+for (const rows of Object.values(backup.tables)) {
+  for (const row of rows) {
+    for (const key of ['created_by','updated_by','requested_by','approved_by','completed_by','user_id']) {
+      if (row[key]) referencedUserIds.add(row[key]);
+    }
+  }
+}
+for (const id of referencedUserIds) sql.push(`INSERT INTO auth.users(id) VALUES (${quote(id)}::uuid) ON CONFLICT DO NOTHING;`);
 const restoreOrder = [
   'customers','suppliers','bookings','umrah_groups','invoices','umrah_cases',
   'umrah_pilgrims','umrah_arrangements','tickets','visas','cashbook_transfers',
