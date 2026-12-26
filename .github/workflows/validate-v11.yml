@@ -142,3 +142,6 @@ jobs:
 
       - name: Protect supplier bills, payments and issued vouchers from deletion
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226260000_v11_preserve_supplier_voucher_history_on_delete.sql && psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/supplier_voucher_delete_guard.sql
+
+      - name: Enforce granular branch RLS permissions
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226270000_v11_enforce_granular_rls_permissions.sql && psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/granular_rls_policy_enforcement.sql
