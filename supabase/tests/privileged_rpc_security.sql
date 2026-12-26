@@ -46,7 +46,17 @@ BEGIN
       AND p.prosrc NOT ILIKE '%v11_is_manager_for_branch%'
       AND p.prosrc NOT ILIKE '%v11_can_manage_branch%'
   ) THEN
-    RAISE EXCEPTION 'An authenticated SECURITY DEFINER RPC has no visible caller identity/permission guard';
+    SELECT string_agg(p.oid::regprocedure::text, ', ' ORDER BY p.oid::regprocedure::text)
+      INTO v_name
+    FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE n.nspname='public' AND p.prosecdef
+      AND has_function_privilege('authenticated',p.oid,'EXECUTE')
+      AND p.prosrc NOT ILIKE '%auth.uid()%'
+      AND p.prosrc NOT ILIKE '%v11_has_permission%'
+      AND p.prosrc NOT ILIKE '%is_owner()%'
+      AND p.prosrc NOT ILIKE '%v11_is_manager_for_branch%'
+      AND p.prosrc NOT ILIKE '%v11_can_manage_branch%';
+    RAISE EXCEPTION 'Authenticated SECURITY DEFINER functions missing visible caller identity/permission guard: %', v_name;
   END IF;
 
   -- No exposed SECURITY DEFINER function may be executable by anon or PUBLIC.
