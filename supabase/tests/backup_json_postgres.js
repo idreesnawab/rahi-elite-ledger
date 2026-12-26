@@ -56,29 +56,59 @@ if (backup.record_counts) {
   }
 }
 const sql = [
-  'CREATE TABLE restore_stage (table_name text NOT NULL, record_id uuid NOT NULL, branch_id uuid, record jsonb NOT NULL, PRIMARY KEY(table_name, record_id));'
+  'BEGIN;',
+  'CREATE TEMP TABLE restore_expected (table_name text NOT NULL, record jsonb NOT NULL);'
 ];
-for (const [table, rows] of Object.entries(backup.tables)) {
-  for (const row of rows) {
+// Branch rows are synthetic and exist only in this ephemeral PostgreSQL service.
+const branchIds = new Set([backup.branch_id]);
+for (const row of backup.tables.branch_transfers || []) {
+  if (row.from_branch_id) branchIds.add(row.from_branch_id);
+  if (row.to_branch_id) branchIds.add(row.to_branch_id);
+}
+for (const id of branchIds) {
+  const b64 = Buffer.from(JSON.stringify({ id, branch_name: 'Isolated backup restore test branch', is_active: true })).toString('base64');
+  sql.push(\`INSERT INTO public.branches(id,branch_name,is_active) SELECT x.id,x.branch_name,x.is_active FROM jsonb_populate_record(NULL::public.branches,convert_from(decode(\${quote(b64)},'base64'),'UTF8')::jsonb) x;\`);
+}
+const restoreOrder = [
+  'customers','suppliers','bookings','umrah_groups','invoices','umrah_cases',
+  'umrah_pilgrims','umrah_arrangements','tickets','visas','cashbook_transfers',
+  'branch_transfers','currency_exchange_rates','transactions','customer_payments',
+  'supplier_bills','supplier_payments','vouchers','customer_refunds'
+];
+for (const table of restoreOrder) {
+  for (const row of backup.tables[table] || []) {
     const b64 = Buffer.from(JSON.stringify(row)).toString('base64');
-    const branch = row.branch_id || null;
-    sql.push(`INSERT INTO restore_stage(table_name,record_id,branch_id,record) VALUES (${quote(table)}, ${quote(row.id)}::uuid, ${branch ? quote(branch) + '::uuid' : 'NULL'}, convert_from(decode(${quote(b64)},'base64'),'UTF8')::jsonb);`);
+    sql.push(\`INSERT INTO restore_expected(table_name,record) VALUES (\${quote(table)},convert_from(decode(\${quote(b64)},'base64'),'UTF8')::jsonb);\`);
+    sql.push(\`INSERT INTO public.\${table} SELECT (jsonb_populate_record(NULL::public.\${table},convert_from(decode(\${quote(b64)},'base64'),'UTF8')::jsonb)).*;\`);
   }
 }
-sql.push('DO $$ DECLARE n bigint; BEGIN SELECT count(*) INTO n FROM restore_stage; IF n <> ' + total + ' THEN RAISE EXCEPTION \'restored row count mismatch: %\', n; END IF; END $$;');
-sql.push('SELECT table_name, count(*)::int AS restored_rows FROM restore_stage GROUP BY table_name ORDER BY table_name;');
+sql.push(\`
+DO $restore_verify$
+DECLARE r record; actual jsonb; n bigint;
+BEGIN
+  FOR r IN SELECT table_name,record FROM restore_expected LOOP
+    EXECUTE format('SELECT to_jsonb(t) FROM public.%I t WHERE id = $1',r.table_name)
+      INTO actual USING (r.record->>'id')::uuid;
+    IF actual IS NULL OR NOT (actual @> r.record) THEN
+      RAISE EXCEPTION 'Relational restore read-back mismatch in % record %',r.table_name,r.record->>'id';
+    END IF;
+  END LOOP;
+  SELECT count(*) INTO n FROM restore_expected;
+  IF n <> \${total} THEN RAISE EXCEPTION 'Expected restore row count mismatch: %',n; END IF;
+END
+$restore_verify$;
+COMMIT;
+SELECT table_name,count(*)::int AS restored_rows FROM restore_expected GROUP BY table_name ORDER BY table_name;
+\`);
 const run = spawnSync('psql', [process.env.DATABASE_URL, '-X', '-v', 'ON_ERROR_STOP=1'], {
-  input: sql.join('\n'), encoding: 'utf8'
+  input: sql.join('\\n'), encoding: 'utf8'
 });
 if (run.status !== 0) {
-  process.stderr.write(run.stderr || 'psql restore failed\n');
+  process.stderr.write(run.stderr || 'Relational PostgreSQL restore failed\\n');
   process.exit(run.status || 1);
 }
-const verifySql = 'SELECT table_name || \'|\' || record_id::text || \'|\' || record::text FROM restore_stage ORDER BY table_name,record_id;';
-const verify = spawnSync('psql', [process.env.DATABASE_URL, '-X', '-A', '-t', '-v', 'ON_ERROR_STOP=1', '-c', verifySql], { encoding: 'utf8' });
-if (verify.status !== 0) throw new Error(verify.stderr || 'PostgreSQL read-back failed.');
-const rows = verify.stdout.trim() ? verify.stdout.trim().split('\n') : [];
-if (rows.length !== total) throw new Error('PostgreSQL read-back count differs from source.');
-console.log('PASS: verified V11 metadata and SHA-256; restored ' + total + ' actual backup records from ' + actualTables.length + ' tables into isolated PostgreSQL JSONB staging; read-back count matches.');
-console.log('SCOPE: this is a real PostgreSQL staging restore/read-back, not a restore into the full application schema or production Supabase.');
+console.log(run.stdout);
+console.log('PASS: verified V11 metadata and SHA-256; inserted ' + total + ' actual backup records into 19 typed relational tables with live-schema constraints; each record passed PostgreSQL read-back comparison.');
+console.log('SCOPE: isolated PostgreSQL only; no production Supabase rows or schema were changed.');
+
 function quote(value) { return "'" + String(value).replace(/'/g, "''") + "'"; }
