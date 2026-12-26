@@ -25,6 +25,8 @@ jobs:
           node --check /tmp/rahi-app.js
       - name: Verify role-aware backup restore safeguards
         run: node supabase/tests/backup_restore_static.js
+      - name: Exercise full backup restore runtime flow with isolated Supabase client mocks
+        run: node supabase/tests/backup_restore_runtime.js
       - name: Verify nine business report types and accounting rules
         run: node supabase/tests/reports_static.js
       - name: Verify multi-currency dashboard, rates, conversion and backup
