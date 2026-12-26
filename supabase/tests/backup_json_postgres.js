@@ -67,7 +67,7 @@ for (const row of backup.tables.branch_transfers || []) {
 }
 for (const id of branchIds) {
   const b64 = Buffer.from(JSON.stringify({ id, branch_name: 'Isolated backup restore test branch', is_active: true })).toString('base64');
-  sql.push(\`INSERT INTO public.branches(id,branch_name,is_active) SELECT x.id,x.branch_name,x.is_active FROM jsonb_populate_record(NULL::public.branches,convert_from(decode(\${quote(b64)},'base64'),'UTF8')::jsonb) x;\`);
+  sql.push(`INSERT INTO public.branches(id,branch_name,is_active) SELECT x.id,x.branch_name,x.is_active FROM jsonb_populate_record(NULL::public.branches,convert_from(decode(${quote(b64)},'base64'),'UTF8')::jsonb) x;`);
 }
 const referencedUserIds = new Set();
 for (const rows of Object.values(backup.tables)) {
@@ -87,11 +87,11 @@ const restoreOrder = [
 for (const table of restoreOrder) {
   for (const row of backup.tables[table] || []) {
     const b64 = Buffer.from(JSON.stringify(row)).toString('base64');
-    sql.push(\`INSERT INTO restore_expected(table_name,record) VALUES (\${quote(table)},convert_from(decode(\${quote(b64)},'base64'),'UTF8')::jsonb);\`);
-    sql.push(\`INSERT INTO public.\${table} SELECT (jsonb_populate_record(NULL::public.\${table},convert_from(decode(\${quote(b64)},'base64'),'UTF8')::jsonb)).*;\`);
+    sql.push(`INSERT INTO restore_expected(table_name,record) VALUES (${quote(table)},convert_from(decode(${quote(b64)},'base64'),'UTF8')::jsonb);`);
+    sql.push(`INSERT INTO public.${table} SELECT (jsonb_populate_record(NULL::public.${table},convert_from(decode(${quote(b64)},'base64'),'UTF8')::jsonb)).*;`);
   }
 }
-sql.push(\`
+sql.push(`
 DO $restore_verify$
 DECLARE r record; actual jsonb; n bigint;
 BEGIN
@@ -103,17 +103,17 @@ BEGIN
     END IF;
   END LOOP;
   SELECT count(*) INTO n FROM restore_expected;
-  IF n <> \${total} THEN RAISE EXCEPTION 'Expected restore row count mismatch: %',n; END IF;
+  IF n <> ${total} THEN RAISE EXCEPTION 'Expected restore row count mismatch: %',n; END IF;
 END
 $restore_verify$;
 COMMIT;
 SELECT table_name,count(*)::int AS restored_rows FROM restore_expected GROUP BY table_name ORDER BY table_name;
-\`);
+`);
 const run = spawnSync('psql', [process.env.DATABASE_URL, '-X', '-v', 'ON_ERROR_STOP=1'], {
-  input: sql.join('\\n'), encoding: 'utf8'
+  input: sql.join('\n'), encoding: 'utf8'
 });
 if (run.status !== 0) {
-  process.stderr.write(run.stderr || 'Relational PostgreSQL restore failed\\n');
+  process.stderr.write(run.stderr || 'Relational PostgreSQL restore failed\n');
   process.exit(run.status || 1);
 }
 console.log(run.stdout);
