@@ -55,6 +55,9 @@ jobs:
             --pinentry-mode loopback --passphrase "$BACKUP_ENCRYPTION_PASSPHRASE" \
             --output "rahi-supabase-backup-${GITHUB_RUN_ID}.tar.gz.gpg"
           test -s "rahi-supabase-backup-${GITHUB_RUN_ID}.tar.gz.gpg"
+          gpg --batch --yes --decrypt --pinentry-mode loopback \
+            --passphrase "$BACKUP_ENCRYPTION_PASSPHRASE" \
+            "rahi-supabase-backup-${GITHUB_RUN_ID}.tar.gz.gpg" | tar -tzf - >/dev/null
       - name: Upload encrypted backup artifact
         uses: actions/upload-artifact@v4
         with:
