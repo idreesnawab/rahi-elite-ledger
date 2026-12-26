@@ -39,12 +39,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          DB_URL="$SUPABASE_DB_URL"
+          DB_URL="$(printf '%s' "$SUPABASE_DB_URL" | tr -d '\r\n\t ')"
+          DB_URL="${DB_URL#psql}"
+          DB_URL="${DB_URL#\'}"
+          DB_URL="${DB_URL%\'}"
+          DB_URL="${DB_URL#\"}"
+          DB_URL="${DB_URL%\"}"
           if [[ "$DB_URL" == postgresql://* ]]; then
             DB_URL="postgres://${DB_URL#postgresql://}"
           fi
           if [[ "$DB_URL" != postgres://* ]]; then
-            echo "::error::SUPABASE_DB_URL must be a PostgreSQL connection URI (postgres:// or postgresql://)."
+            SCHEME="${DB_URL%%://*}"
+            if [[ "$SCHEME" == "$DB_URL" ]]; then SCHEME="missing"; fi
+            echo "::error::SUPABASE_DB_URL is not a PostgreSQL URI. Detected format: $SCHEME. In Supabase Dashboard > Connect > Session Pooler, copy the complete URI (starts with postgresql://) and save it as the GitHub Actions secret SUPABASE_DB_URL. Never paste it into chat."
             exit 1
           fi
           mkdir -p backup
