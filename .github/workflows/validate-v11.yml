@@ -147,5 +147,8 @@ jobs:
       - name: Revoke anonymous and PUBLIC default privileges
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226271000_v11_revoke_anon_default_public_privileges.sql && psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/anon_default_privileges.sql
 
+      - name: Harden privileged RPC authentication guards
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226272000_v11_harden_privileged_rpc_auth_guards.sql && psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/privileged_rpc_security.sql
+
       - name: Final public schema security gate
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/security_final_audit.sql
