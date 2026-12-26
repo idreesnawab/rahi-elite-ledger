@@ -595,6 +595,7 @@ begin
 end;
 $function$
 ;
+
 CREATE OR REPLACE FUNCTION public.create_cashbook_transfer(p_branch_id uuid, p_date date, p_amount numeric, p_currency text, p_from_type text, p_from_name text, p_to_type text, p_to_name text, p_reference text, p_notes text)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -623,6 +624,7 @@ begin
 end;
 $function$
 ;
+
 CREATE OR REPLACE FUNCTION public.create_supplier_bill(p_supplier_id uuid, p_bill_no text, p_bill_date date, p_amount numeric, p_currency text, p_notes text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -669,6 +671,7 @@ BEGIN
 END;
 $function$
 ;
+
 CREATE OR REPLACE FUNCTION public.create_v11_voucher(p_branch_id uuid, p_voucher_type text, p_voucher_date date, p_amount numeric, p_currency text, p_party_name text, p_narration text, p_debit_account text, p_credit_account text, p_payment_method text, p_reference text)
  RETURNS vouchers
  LANGUAGE plpgsql
@@ -713,6 +716,55 @@ begin
 end;
 $function$
 ;
+
+CREATE OR REPLACE FUNCTION public.has_branch_access(p_branch_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT public.is_owner()
+      OR EXISTS (
+        SELECT 1
+        FROM public.branch_memberships bm
+        WHERE bm.branch_id = p_branch_id
+          AND bm.user_id = auth.uid()
+          AND bm.is_active = true
+      );
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.is_owner()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.profiles
+    WHERE id = auth.uid()
+      AND role = 'owner'
+  );
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.is_staff()
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.branch_memberships bm
+    WHERE bm.user_id = auth.uid()
+      AND bm.role = 'staff'
+      AND bm.is_active = true
+  );
+$function$
+;
+
 CREATE OR REPLACE FUNCTION public.pay_supplier_bill(p_bill_id uuid, p_amount numeric, p_payment_date date, p_payment_method text, p_reference text, p_notes text, p_request_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -796,6 +848,7 @@ BEGIN
 END;
 $function$
 ;
+
 CREATE OR REPLACE FUNCTION public.protect_customer_refund_parent_links()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -831,65 +884,7 @@ begin
 end;
 $function$
 ;
-CREATE OR REPLACE FUNCTION public.receive_customer_payment(p_invoice_id uuid, p_amount numeric, p_payment_date date, p_payment_method text, p_reference text, p_notes text, p_request_id uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-declare
-  v_invoice public.invoices%rowtype;
-  v_existing public.customer_payments%rowtype;
-  v_transaction_id uuid;
-  v_payment_id uuid;
-  v_balance numeric;
-  v_new_paid numeric;
-begin
-  if auth.uid() is null then raise exception 'Authentication required'; end if;
-  if p_request_id is null then raise exception 'Payment request ID required'; end if;
-  if p_amount is null or p_amount <= 0 then raise exception 'Payment amount must be greater than zero'; end if;
-  if p_amount <> round(p_amount,2) then raise exception 'Payment amount supports at most two decimal places'; end if;
 
-  perform pg_advisory_xact_lock(hashtextextended(p_request_id::text, 0));
-  select * into v_existing from public.customer_payments
-    where idempotency_key = p_request_id;
-  if found then
-    if not public.v11_has_permission(v_existing.branch_id, 'customer_payments', 'add') then raise exception 'Branch access denied'; end if;
-    return jsonb_build_object('payment_id',v_existing.id,'transaction_id',v_existing.transaction_id,'duplicate',true);
-  end if;
-
-  select * into v_invoice from public.invoices where id=p_invoice_id for update;
-  if not found then raise exception 'Invoice not found'; end if;
-  if not public.v11_has_permission(v_invoice.branch_id, 'customer_payments', 'add') then raise exception 'Customer payment permission required'; end if;
-
-  v_balance := coalesce(v_invoice.amount,0)-coalesce(v_invoice.paid,0);
-  if p_amount > v_balance then raise exception 'Payment exceeds outstanding balance'; end if;
-  v_new_paid := coalesce(v_invoice.paid,0)+p_amount;
-
-  insert into public.transactions(type,category,description,amount,customer_id,booking_id,transaction_date,currency,branch_id)
-  values ('Income','Customer Payment','Payment received for invoice '||v_invoice.invoice_no,
-    p_amount,v_invoice.customer_id,v_invoice.booking_id,coalesce(p_payment_date,current_date),
-    coalesce(v_invoice.currency,'PKR'),v_invoice.branch_id)
-  returning id into v_transaction_id;
-
-  update public.invoices
-    set paid=v_new_paid,
-        status=case when v_new_paid>=coalesce(v_invoice.amount,0) then 'Paid'
-                    when v_new_paid>0 then 'Partial' else 'Pending' end
-    where id=p_invoice_id;
-
-  insert into public.customer_payments(customer_id,invoice_id,amount,currency,payment_date,
-    payment_method,reference,notes,transaction_id,created_by,branch_id,idempotency_key)
-  values (v_invoice.customer_id,p_invoice_id,p_amount,coalesce(v_invoice.currency,'PKR'),
-    coalesce(p_payment_date,current_date),nullif(trim(coalesce(p_payment_method,'')),''),
-    nullif(trim(coalesce(p_reference,'')),''),nullif(trim(coalesce(p_notes,'')),''),
-    v_transaction_id,auth.uid(),v_invoice.branch_id,p_request_id)
-  returning id into v_payment_id;
-
-  return jsonb_build_object('payment_id',v_payment_id,'transaction_id',v_transaction_id,'duplicate',false);
-end;
-$function$
-;
 CREATE OR REPLACE FUNCTION public.receive_customer_payment(p_invoice_id uuid, p_amount numeric, p_payment_date date, p_payment_method text, p_reference text, p_notes text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -985,6 +980,67 @@ BEGIN
 END;
 $function$
 ;
+
+CREATE OR REPLACE FUNCTION public.receive_customer_payment(p_invoice_id uuid, p_amount numeric, p_payment_date date, p_payment_method text, p_reference text, p_notes text, p_request_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+declare
+  v_invoice public.invoices%rowtype;
+  v_existing public.customer_payments%rowtype;
+  v_transaction_id uuid;
+  v_payment_id uuid;
+  v_balance numeric;
+  v_new_paid numeric;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_request_id is null then raise exception 'Payment request ID required'; end if;
+  if p_amount is null or p_amount <= 0 then raise exception 'Payment amount must be greater than zero'; end if;
+  if p_amount <> round(p_amount,2) then raise exception 'Payment amount supports at most two decimal places'; end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(p_request_id::text, 0));
+  select * into v_existing from public.customer_payments
+    where idempotency_key = p_request_id;
+  if found then
+    if not public.v11_has_permission(v_existing.branch_id, 'customer_payments', 'add') then raise exception 'Branch access denied'; end if;
+    return jsonb_build_object('payment_id',v_existing.id,'transaction_id',v_existing.transaction_id,'duplicate',true);
+  end if;
+
+  select * into v_invoice from public.invoices where id=p_invoice_id for update;
+  if not found then raise exception 'Invoice not found'; end if;
+  if not public.v11_has_permission(v_invoice.branch_id, 'customer_payments', 'add') then raise exception 'Customer payment permission required'; end if;
+
+  v_balance := coalesce(v_invoice.amount,0)-coalesce(v_invoice.paid,0);
+  if p_amount > v_balance then raise exception 'Payment exceeds outstanding balance'; end if;
+  v_new_paid := coalesce(v_invoice.paid,0)+p_amount;
+
+  insert into public.transactions(type,category,description,amount,customer_id,booking_id,transaction_date,currency,branch_id)
+  values ('Income','Customer Payment','Payment received for invoice '||v_invoice.invoice_no,
+    p_amount,v_invoice.customer_id,v_invoice.booking_id,coalesce(p_payment_date,current_date),
+    coalesce(v_invoice.currency,'PKR'),v_invoice.branch_id)
+  returning id into v_transaction_id;
+
+  update public.invoices
+    set paid=v_new_paid,
+        status=case when v_new_paid>=coalesce(v_invoice.amount,0) then 'Paid'
+                    when v_new_paid>0 then 'Partial' else 'Pending' end
+    where id=p_invoice_id;
+
+  insert into public.customer_payments(customer_id,invoice_id,amount,currency,payment_date,
+    payment_method,reference,notes,transaction_id,created_by,branch_id,idempotency_key)
+  values (v_invoice.customer_id,p_invoice_id,p_amount,coalesce(v_invoice.currency,'PKR'),
+    coalesce(p_payment_date,current_date),nullif(trim(coalesce(p_payment_method,'')),''),
+    nullif(trim(coalesce(p_reference,'')),''),nullif(trim(coalesce(p_notes,'')),''),
+    v_transaction_id,auth.uid(),v_invoice.branch_id,p_request_id)
+  returning id into v_payment_id;
+
+  return jsonb_build_object('payment_id',v_payment_id,'transaction_id',v_transaction_id,'duplicate',false);
+end;
+$function$
+;
+
 CREATE OR REPLACE FUNCTION public.refund_customer_payment(p_payment_id uuid, p_amount numeric, p_refund_date date, p_payment_method text, p_reference text, p_notes text, p_request_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1062,6 +1118,7 @@ begin
 end;
 $function$
 ;
+
 CREATE OR REPLACE FUNCTION public.restore_customer_refund_record(p_record jsonb)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1139,6 +1196,7 @@ begin
 end;
 $function$
 ;
+
 CREATE OR REPLACE FUNCTION public.restore_v11_branch_transfer_record(p_record jsonb, p_active_branch_id uuid)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -1185,6 +1243,7 @@ begin
 end;
 $function$
 ;
+
 CREATE OR REPLACE FUNCTION public.restore_v11_voucher_record(p_record jsonb)
  RETURNS uuid
  LANGUAGE plpgsql
@@ -1248,6 +1307,7 @@ begin
 end;
 $function$
 ;
+
 CREATE OR REPLACE FUNCTION public.sync_cashbook_payment_account()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -1285,6 +1345,7 @@ begin
 end;
 $function$
 ;
+
 CREATE OR REPLACE FUNCTION public.v11_approve_branch_transfer(p_transfer_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1310,6 +1371,7 @@ BEGIN
 END;
 $function$
 ;
+
 CREATE OR REPLACE FUNCTION public.v11_assign_voucher_number()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -1327,6 +1389,18 @@ begin
 end;
 $function$
 ;
+
+CREATE OR REPLACE FUNCTION public.v11_can_manage_branch(p_branch_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT public.is_owner()
+      OR public.v11_is_manager_for_branch(p_branch_id);
+$function$
+;
+
 CREATE OR REPLACE FUNCTION public.v11_complete_branch_transfer(p_transfer_id uuid)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1377,6 +1451,7 @@ BEGIN
 END;
 $function$
 ;
+
 CREATE OR REPLACE FUNCTION public.v11_enforce_branch_id()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -1431,6 +1506,7 @@ BEGIN
 END;
 $function$
 ;
+
 CREATE OR REPLACE FUNCTION public.v11_has_permission(p_branch_id uuid, p_module text, p_action text)
  RETURNS boolean
  LANGUAGE plpgsql
@@ -1463,6 +1539,41 @@ begin
 end;
 $function$
 ;
+
+CREATE OR REPLACE FUNCTION public.v11_is_manager_for_branch(p_branch_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.branch_memberships bm
+    WHERE bm.branch_id = p_branch_id
+      AND bm.user_id = auth.uid()
+      AND bm.role = 'manager'
+      AND bm.is_active = true
+  );
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.v11_is_staff_for_branch(p_branch_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.branch_memberships bm
+    WHERE bm.branch_id = p_branch_id
+      AND bm.user_id = auth.uid()
+      AND bm.role = 'staff'
+      AND bm.is_active = true
+  );
+$function$
+;
+
 CREATE OR REPLACE FUNCTION public.v11_prevent_accounting_history_delete()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -1509,6 +1620,7 @@ begin
 end;
 $function$
 ;
+
 CREATE OR REPLACE FUNCTION public.v11_prevent_customer_delete_with_history()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -1563,6 +1675,7 @@ begin
 end;
 $function$
 ;
+
 CREATE OR REPLACE FUNCTION public.v11_prevent_supplier_voucher_delete()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -1589,6 +1702,7 @@ begin
 end;
 $function$
 ;
+
 CREATE OR REPLACE FUNCTION public.v11_protect_booking_financials()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -1612,6 +1726,7 @@ BEGIN
 END;
 $function$
 ;
+
 CREATE OR REPLACE FUNCTION public.v11_protect_parent_branch_links()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -1770,6 +1885,7 @@ BEGIN
 END;
 $function$
 ;
+
 CREATE OR REPLACE FUNCTION public.v11_protect_umrah_financials()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -1794,6 +1910,7 @@ BEGIN
 END;
 $function$
 ;
+
 CREATE OR REPLACE FUNCTION public.v11_request_branch_transfer(p_from_branch_id uuid, p_to_branch_id uuid, p_amount numeric, p_currency text, p_transfer_date date, p_notes text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1823,6 +1940,7 @@ begin
 end;
 $function$
 ;
+
 CREATE OR REPLACE FUNCTION public.v11_validate_linked_branch_records()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -1969,6 +2087,7 @@ BEGIN
 END;
 $function$
 ;
+
 CREATE OR REPLACE FUNCTION public.v11_validate_umrah_customer()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -1988,93 +2107,7 @@ BEGIN
 END;
 $function$
 ;
-CREATE OR REPLACE FUNCTION public.has_branch_access(p_branch_id uuid)
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-  SELECT public.is_owner()
-      OR EXISTS (
-        SELECT 1
-        FROM public.branch_memberships bm
-        WHERE bm.branch_id = p_branch_id
-          AND bm.user_id = auth.uid()
-          AND bm.is_active = true
-      );
-$function$
-;
-CREATE OR REPLACE FUNCTION public.is_owner()
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-  SELECT EXISTS (
-    SELECT 1
-    FROM public.profiles
-    WHERE id = auth.uid()
-      AND role = 'owner'
-  );
-$function$
-;
-CREATE OR REPLACE FUNCTION public.is_staff()
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-  SELECT EXISTS (
-    SELECT 1
-    FROM public.branch_memberships bm
-    WHERE bm.user_id = auth.uid()
-      AND bm.role = 'staff'
-      AND bm.is_active = true
-  );
-$function$
-;
-CREATE OR REPLACE FUNCTION public.v11_can_manage_branch(p_branch_id uuid)
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-  SELECT public.is_owner()
-      OR public.v11_is_manager_for_branch(p_branch_id);
-$function$
-;
-CREATE OR REPLACE FUNCTION public.v11_is_manager_for_branch(p_branch_id uuid)
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-  SELECT EXISTS (
-    SELECT 1
-    FROM public.branch_memberships bm
-    WHERE bm.branch_id = p_branch_id
-      AND bm.user_id = auth.uid()
-      AND bm.role = 'manager'
-      AND bm.is_active = true
-  );
-$function$
-;
-CREATE OR REPLACE FUNCTION public.v11_is_staff_for_branch(p_branch_id uuid)
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-  SELECT EXISTS (
-    SELECT 1
-    FROM public.branch_memberships bm
-    WHERE bm.branch_id = p_branch_id
-      AND bm.user_id = auth.uid()
-      AND bm.role = 'staff'
-      AND bm.is_active = true
-  );
-$function$
-;
+
 CREATE OR REPLACE VIEW public."supplier_ledger_summary" WITH (security_invoker=true) AS  SELECT s.id AS supplier_id,
     s.name AS supplier_name,
     s.phone,
