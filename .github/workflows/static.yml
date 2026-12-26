@@ -102,3 +102,5 @@ jobs:
 # Deployment trigger: fix invisible logo by referencing the published JPEG asset directly in all app and print views.
 
 # Redeploy: clip black side marks from RAHI ELITE logo in app and print templates.
+
+# Production redeploy: publish the validated v11-development head after live database migrations.
