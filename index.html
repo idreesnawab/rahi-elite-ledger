@@ -1133,20 +1133,20 @@ async function restoreBackup(){
  try{
   if(v11Role==='owner')for(const transfer of (tables.branch_transfers||[])){
    const {error}=await db.rpc('restore_v11_branch_transfer_record',{p_record:transfer,p_active_branch_id:activeBranchId});
-   if(error)failures.push('branch_transfers: '+error.message);else done++;
+   if(error){failures.push('branch_transfers: '+error.message);break;}done++;
   }
-  for(const table of order){
+  if(!failures.length)for(const table of order){
    const data=tables[table]||[];if(!data.length)continue;
    const {error}=await db.from(table).upsert(data.map(row=>({...row})),{onConflict:'id'});
-   if(error)failures.push(table+': '+error.message);else done+=data.length;
+   if(error){failures.push(table+': '+error.message);break;}done+=data.length;
   }
-  if(v11Role!=='staff')for(const voucher of (tables.vouchers||[])){
+  if(!failures.length&&v11Role!=='staff')for(const voucher of (tables.vouchers||[])){
    const {error}=await db.rpc('restore_v11_voucher_record',{p_record:voucher});
-   if(error)failures.push('vouchers: '+error.message);else done++;
+   if(error){failures.push('vouchers: '+error.message);break;}done++;
   }
-  if(v11Role!=='staff')for(const refund of (tables.customer_refunds||[])){
+  if(!failures.length&&v11Role!=='staff')for(const refund of (tables.customer_refunds||[])){
    const {error}=await db.rpc('restore_customer_refund_record',{p_record:refund});
-   if(error)failures.push('customer_refunds: '+error.message);else done++;
+   if(error){failures.push('customer_refunds: '+error.message);break;}done++;
   }
   await refreshAll();
   const total=[...order,'vouchers','customer_refunds','branch_transfers'].reduce((n,k)=>n+(tables[k]||[]).length,0);
@@ -1156,7 +1156,7 @@ async function restoreBackup(){
    if(error)failures.push('History: '+error.message);
    else await loadBackupHistory();
   }
-  if(failures.length)message('Restore partially completed: '+done+' of '+total+' records processed. Errors: '+failures.join(' | '),true);
+  if(failures.length)message('Restore stopped at the first error. '+done+' of '+total+' records were processed before the stop. Review the error and backup history before retrying. Details: '+failures.join(' | '),true);
   else message('Safe restore completed: '+done+' records added or updated. Existing unrelated records were kept; no records were deleted.');
  }catch(err){message('Restore stopped: '+(err.message||String(err)),true);}
  finally{$('restoreBtn').disabled=false;}
