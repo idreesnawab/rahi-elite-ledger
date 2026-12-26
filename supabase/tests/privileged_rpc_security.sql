@@ -14,7 +14,7 @@ BEGIN
     v_oid := to_regprocedure('public.' || v_name);
     IF v_oid IS NULL THEN RAISE EXCEPTION 'Required security RPC missing: %', v_name; END IF;
     SELECT prosrc INTO v_source FROM pg_proc WHERE oid=v_oid;
-    IF position('auth.uid() IS NULL' in lower(v_source)) = 0 THEN
+    IF position('auth.uid() is null' in lower(v_source)) = 0 THEN
       RAISE EXCEPTION 'RPC % lacks an explicit authenticated-session guard', v_name;
     END IF;
   END LOOP;
