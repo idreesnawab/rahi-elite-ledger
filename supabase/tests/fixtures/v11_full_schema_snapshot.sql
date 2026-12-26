@@ -572,168 +572,6 @@ alter table public.vouchers add constraint vouchers_transaction_id_fkey FOREIGN 
 CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN;
 CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub', true),'')::uuid $$;
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-CREATE OR REPLACE FUNCTION public.create_cashbook_entry(p_branch_id uuid, p_entry_type text, p_amount numeric, p_currency text, p_date date, p_description text, p_category text, p_account_type text, p_account_name text, p_payment_method text, p_reference text)
- RETURNS uuid
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-declare v_id uuid;
-begin
-  if auth.uid() is null then raise exception 'Authentication required'; end if;
-  if not public.v11_has_permission(p_branch_id,'cashbook','add') then raise exception 'Cashbook add permission required'; end if;
-  if p_entry_type not in ('Income','Expense') then raise exception 'Invalid cashbook entry type'; end if;
-  if p_amount is null or p_amount <= 0 then raise exception 'Amount must be greater than zero'; end if;
-  if p_currency not in ('PKR','SAR','USD') then raise exception 'Invalid currency'; end if;
-  if p_account_type not in ('cash','bank') then raise exception 'Invalid account type'; end if;
-  if coalesce(trim(p_description),'') = '' then raise exception 'Description is required'; end if;
-  if p_account_type='bank' and coalesce(trim(p_account_name),'')='' then raise exception 'Bank account name is required'; end if;
-  insert into public.transactions(type,amount,currency,transaction_date,description,category,branch_id,account_type,account_name,payment_method,reference)
-  values (p_entry_type,p_amount,p_currency,coalesce(p_date,current_date),trim(p_description),nullif(trim(p_category),''),p_branch_id,p_account_type,coalesce(nullif(trim(p_account_name),''),'Cash in Hand'),nullif(trim(p_payment_method),''),nullif(trim(p_reference),''))
-  returning id into v_id;
-  return v_id;
-end;
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.create_cashbook_transfer(p_branch_id uuid, p_date date, p_amount numeric, p_currency text, p_from_type text, p_from_name text, p_to_type text, p_to_name text, p_reference text, p_notes text)
- RETURNS uuid
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-declare v_id uuid; v_from_name text; v_to_name text;
-begin
-  if auth.uid() is null then raise exception 'Authentication required'; end if;
-  if not public.v11_has_permission(p_branch_id,'cashbook','add') then raise exception 'Cashbook add permission required'; end if;
-  if p_amount is null or p_amount <= 0 then raise exception 'Amount must be greater than zero'; end if;
-  if p_currency not in ('PKR','SAR','USD') then raise exception 'Invalid currency'; end if;
-  if p_from_type not in ('cash','bank') or p_to_type not in ('cash','bank') then raise exception 'Invalid account type'; end if;
-  v_from_name:=case when p_from_type='cash' then 'Cash in Hand' else nullif(trim(p_from_name),'') end;
-  v_to_name:=case when p_to_type='cash' then 'Cash in Hand' else nullif(trim(p_to_name),'') end;
-  if v_from_name is null or v_to_name is null then raise exception 'Bank account names are required'; end if;
-  if p_from_type=p_to_type and lower(v_from_name)=lower(v_to_name) then raise exception 'Choose two different accounts'; end if;
-  insert into public.cashbook_transfers(branch_id,transfer_date,amount,currency,from_account_type,from_account_name,to_account_type,to_account_name,reference,notes,created_by)
-  values(p_branch_id,coalesce(p_date,current_date),p_amount,p_currency,p_from_type,v_from_name,p_to_type,v_to_name,nullif(trim(p_reference),''),nullif(trim(p_notes),''),auth.uid())
-  returning id into v_id;
-  insert into public.transactions(type,amount,currency,transaction_date,description,category,branch_id,account_type,account_name,reference,cashbook_transfer_id)
-  values('Expense',p_amount,p_currency,coalesce(p_date,current_date),'Transfer to '||v_to_name,'Cash/Bank Transfer',p_branch_id,p_from_type,v_from_name,nullif(trim(p_reference),''),v_id);
-  insert into public.transactions(type,amount,currency,transaction_date,description,category,branch_id,account_type,account_name,reference,cashbook_transfer_id)
-  values('Income',p_amount,p_currency,coalesce(p_date,current_date),'Transfer from '||v_from_name,'Cash/Bank Transfer',p_branch_id,p_to_type,v_to_name,nullif(trim(p_reference),''),v_id);
-  return v_id;
-end;
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.create_supplier_bill(p_supplier_id uuid, p_bill_no text, p_bill_date date, p_amount numeric, p_currency text, p_notes text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-DECLARE
-  v_bill_id uuid;
-  v_currency text;
-  v_branch_id uuid;
-BEGIN
-  IF auth.uid() IS NULL THEN
-    RAISE EXCEPTION 'Authentication required';
-  END IF;
-
-  SELECT branch_id INTO v_branch_id
-  FROM public.suppliers WHERE id = p_supplier_id;
-
-  IF NOT FOUND THEN RAISE EXCEPTION 'Supplier not found'; END IF;
-  IF NOT public.v11_has_permission(v_branch_id, 'supplier_bills', 'add') THEN
-    RAISE EXCEPTION 'Manager or owner access required';
-  END IF;
-  IF p_amount IS NULL OR p_amount <= 0 THEN
-    RAISE EXCEPTION 'Bill amount must be greater than zero';
-  END IF;
-
-  v_currency := upper(trim(COALESCE(p_currency, 'PKR')));
-  IF v_currency NOT IN ('PKR','SAR','USD') THEN
-    RAISE EXCEPTION 'Unsupported currency';
-  END IF;
-
-  INSERT INTO public.supplier_bills (
-    supplier_id, branch_id, bill_no, bill_type, bill_date,
-    total_amount, paid_amount, currency, status, notes, created_by
-  )
-  VALUES (
-    p_supplier_id, v_branch_id, NULLIF(trim(p_bill_no), ''), 'regular',
-    COALESCE(p_bill_date, CURRENT_DATE), p_amount, 0, v_currency,
-    'Pending', NULLIF(trim(p_notes), ''), auth.uid()
-  )
-  RETURNING id INTO v_bill_id;
-
-  RETURN jsonb_build_object('success', true, 'bill_id', v_bill_id, 'branch_id', v_branch_id);
-END;
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.create_v11_voucher(p_branch_id uuid, p_voucher_type text, p_voucher_date date, p_amount numeric, p_currency text, p_party_name text, p_narration text, p_debit_account text, p_credit_account text, p_payment_method text, p_reference text)
- RETURNS vouchers
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public', 'auth'
-AS $function$
-declare
-  v_row public.vouchers;
-  v_tx_id uuid;
-  v_tx_type text;
-begin
-  if auth.uid() is null then
-    raise exception 'Authentication required';
-  end if;
-  if not public.v11_has_permission(p_branch_id, 'vouchers', 'add') then
-    raise exception 'You do not have permission to create vouchers';
-  end if;
-  if p_voucher_type not in ('Payment Voucher','Receipt Voucher','Journal Voucher','Expense Voucher') then
-    raise exception 'Invalid voucher type';
-  end if;
-  if p_amount is null or p_amount <= 0 then raise exception 'Amount must be greater than zero'; end if;
-  if p_currency not in ('PKR','SAR','USD') then raise exception 'Invalid currency'; end if;
-  if nullif(trim(p_narration),'') is null then raise exception 'Narration is required'; end if;
-  if p_voucher_type = 'Journal Voucher' and (nullif(trim(p_debit_account),'') is null or nullif(trim(p_credit_account),'') is null or trim(p_debit_account)=trim(p_credit_account)) then
-    raise exception 'Journal voucher requires different debit and credit accounts';
-  end if;
-
-  if p_voucher_type in ('Payment Voucher','Expense Voucher') then v_tx_type := 'Expense';
-  elsif p_voucher_type = 'Receipt Voucher' then v_tx_type := 'Income';
-  end if;
-
-  if v_tx_type is not null then
-    insert into public.transactions(type,category,description,amount,transaction_date,currency,branch_id)
-    values (v_tx_type, p_voucher_type, coalesce(nullif(trim(p_party_name),'' ) || ' — ','') || trim(p_narration), p_amount, coalesce(p_voucher_date,current_date), p_currency, p_branch_id)
-    returning id into v_tx_id;
-  end if;
-
-  insert into public.vouchers(branch_id,voucher_no,voucher_type,voucher_date,amount,currency,party_name,narration,debit_account,credit_account,payment_method,reference,transaction_id,created_by)
-  values (p_branch_id,'PENDING',p_voucher_type,coalesce(p_voucher_date,current_date),p_amount,p_currency,nullif(trim(p_party_name),''),trim(p_narration),nullif(trim(p_debit_account),''),nullif(trim(p_credit_account),''),nullif(trim(p_payment_method),''),nullif(trim(p_reference),''),v_tx_id,auth.uid())
-  returning * into v_row;
-  return v_row;
-end;
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.has_branch_access(p_branch_id uuid)
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-  SELECT public.is_owner()
-      OR EXISTS (
-        SELECT 1
-        FROM public.branch_memberships bm
-        WHERE bm.branch_id = p_branch_id
-          AND bm.user_id = auth.uid()
-          AND bm.is_active = true
-      );
-$function$
-;
-
 CREATE OR REPLACE FUNCTION public.is_owner()
  RETURNS boolean
  LANGUAGE sql
@@ -762,90 +600,6 @@ AS $function$
       AND bm.role = 'staff'
       AND bm.is_active = true
   );
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.pay_supplier_bill(p_bill_id uuid, p_amount numeric, p_payment_date date, p_payment_method text, p_reference text, p_notes text, p_request_id uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-DECLARE
-  v_bill public.supplier_bills%ROWTYPE;
-  v_existing public.supplier_payments%ROWTYPE;
-  v_transaction_id uuid;
-  v_payment_id uuid;
-  v_balance numeric;
-BEGIN
-  IF auth.uid() IS NULL THEN
-    RAISE EXCEPTION 'Authentication required';
-  END IF;
-  IF p_request_id IS NULL THEN RAISE EXCEPTION 'Payment request ID required'; END IF;
-  IF p_amount IS NULL OR p_amount <= 0 THEN
-    RAISE EXCEPTION 'Payment amount must be greater than zero';
-  END IF;
-
-  PERFORM pg_advisory_xact_lock(hashtextextended(p_request_id::text, 0));
-  SELECT * INTO v_existing FROM public.supplier_payments
-  WHERE idempotency_key = p_request_id;
-
-  IF FOUND THEN
-    IF NOT public.v11_has_permission(v_existing.branch_id, 'supplier_payments', 'add') THEN
-      RAISE EXCEPTION 'Branch access denied';
-    END IF;
-    RETURN jsonb_build_object(
-      'payment_id', v_existing.id, 'transaction_id', v_existing.transaction_id, 'duplicate', true
-    );
-  END IF;
-
-  SELECT * INTO v_bill FROM public.supplier_bills WHERE id = p_bill_id FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'Supplier bill not found'; END IF;
-  IF NOT public.v11_has_permission(v_bill.branch_id, 'supplier_payments', 'add') THEN
-    RAISE EXCEPTION 'Manager or owner access required';
-  END IF;
-  IF upper(coalesce(v_bill.currency, '')) NOT IN ('PKR','SAR','USD') THEN
-    RAISE EXCEPTION 'Unsupported bill currency';
-  END IF;
-
-  v_balance := v_bill.total_amount - v_bill.paid_amount;
-  IF p_amount > v_balance THEN RAISE EXCEPTION 'Payment exceeds outstanding balance'; END IF;
-
-  INSERT INTO public.transactions (
-    type, category, description, amount, transaction_date, currency, branch_id, transfer_id
-  )
-  VALUES (
-    'Expense', 'Supplier Payment',
-    'Payment for supplier bill ' || COALESCE(v_bill.bill_no, v_bill.id::text),
-    p_amount, COALESCE(p_payment_date, CURRENT_DATE), upper(v_bill.currency), v_bill.branch_id, NULL
-  )
-  RETURNING id INTO v_transaction_id;
-
-  INSERT INTO public.supplier_payments (
-    supplier_id, bill_id, amount, currency, payment_date, payment_method,
-    reference, notes, transaction_id, created_by, idempotency_key, branch_id
-  )
-  VALUES (
-    v_bill.supplier_id, v_bill.id, p_amount, upper(v_bill.currency),
-    COALESCE(p_payment_date, CURRENT_DATE), NULLIF(trim(p_payment_method), ''),
-    NULLIF(trim(p_reference), ''), NULLIF(trim(p_notes), ''),
-    v_transaction_id, auth.uid(), p_request_id, v_bill.branch_id
-  )
-  RETURNING id INTO v_payment_id;
-
-  UPDATE public.supplier_bills
-  SET paid_amount = paid_amount + p_amount,
-      status = CASE
-        WHEN paid_amount + p_amount >= total_amount THEN 'Paid'
-        WHEN paid_amount + p_amount > 0 THEN 'Partial'
-        ELSE 'Pending'
-      END
-  WHERE id = v_bill.id;
-
-  RETURN jsonb_build_object(
-    'payment_id', v_payment_id, 'transaction_id', v_transaction_id, 'duplicate', false
-  );
-END;
 $function$
 ;
 
@@ -881,429 +635,6 @@ begin
   end if;
   if tg_op='DELETE' then return old; end if;
   return new;
-end;
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.receive_customer_payment(p_invoice_id uuid, p_amount numeric, p_payment_date date, p_payment_method text, p_reference text, p_notes text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-DECLARE
-  v_invoice public.invoices%ROWTYPE;
-  v_transaction_id uuid;
-  v_payment_id uuid;
-  v_balance numeric;
-  v_new_paid numeric;
-BEGIN
-  IF p_amount IS NULL OR p_amount <= 0 THEN
-    RAISE EXCEPTION 'Payment amount must be greater than zero';
-  END IF;
-
-  SELECT *
-  INTO v_invoice
-  FROM public.invoices
-  WHERE id = p_invoice_id
-  FOR UPDATE;
-
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'Invoice not found';
-  END IF;
-
-  IF NOT public.v11_has_permission(v_invoice.branch_id, 'customer_payments', 'add') THEN
-    RAISE EXCEPTION 'Manager or owner access required';
-  END IF;
-
-  v_balance :=
-    COALESCE(v_invoice.amount, 0) -
-    COALESCE(v_invoice.paid, 0);
-
-  IF p_amount > v_balance THEN
-    RAISE EXCEPTION 'Payment exceeds outstanding balance';
-  END IF;
-
-  v_new_paid := COALESCE(v_invoice.paid, 0) + p_amount;
-
-  INSERT INTO public.transactions (
-    type, category, description, amount,
-    customer_id, booking_id, transaction_date,
-    currency, branch_id
-  )
-  VALUES (
-    'Income',
-    'Customer Payment',
-    'Payment received for invoice ' || v_invoice.invoice_no,
-    p_amount,
-    v_invoice.customer_id,
-    v_invoice.booking_id,
-    COALESCE(p_payment_date, CURRENT_DATE),
-    COALESCE(v_invoice.currency, 'PKR'),
-    v_invoice.branch_id
-  )
-  RETURNING id INTO v_transaction_id;
-
-  UPDATE public.invoices
-  SET paid = v_new_paid,
-      status = CASE
-        WHEN v_new_paid >= COALESCE(v_invoice.amount, 0) THEN 'Paid'
-        WHEN v_new_paid > 0 THEN 'Partial'
-        ELSE 'Pending'
-      END
-  WHERE id = p_invoice_id;
-
-  INSERT INTO public.customer_payments (
-    customer_id, invoice_id, amount, currency,
-    payment_date, payment_method, reference,
-    notes, transaction_id, created_by, branch_id
-  )
-  VALUES (
-    v_invoice.customer_id,
-    p_invoice_id,
-    p_amount,
-    COALESCE(v_invoice.currency, 'PKR'),
-    COALESCE(p_payment_date, CURRENT_DATE),
-    NULLIF(trim(COALESCE(p_payment_method, '')), ''),
-    NULLIF(trim(COALESCE(p_reference, '')), ''),
-    NULLIF(trim(COALESCE(p_notes, '')), ''),
-    v_transaction_id,
-    auth.uid(),
-    v_invoice.branch_id
-  )
-  RETURNING id INTO v_payment_id;
-
-  RETURN jsonb_build_object(
-    'payment_id', v_payment_id,
-    'transaction_id', v_transaction_id
-  );
-END;
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.receive_customer_payment(p_invoice_id uuid, p_amount numeric, p_payment_date date, p_payment_method text, p_reference text, p_notes text, p_request_id uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-declare
-  v_invoice public.invoices%rowtype;
-  v_existing public.customer_payments%rowtype;
-  v_transaction_id uuid;
-  v_payment_id uuid;
-  v_balance numeric;
-  v_new_paid numeric;
-begin
-  if auth.uid() is null then raise exception 'Authentication required'; end if;
-  if p_request_id is null then raise exception 'Payment request ID required'; end if;
-  if p_amount is null or p_amount <= 0 then raise exception 'Payment amount must be greater than zero'; end if;
-  if p_amount <> round(p_amount,2) then raise exception 'Payment amount supports at most two decimal places'; end if;
-
-  perform pg_advisory_xact_lock(hashtextextended(p_request_id::text, 0));
-  select * into v_existing from public.customer_payments
-    where idempotency_key = p_request_id;
-  if found then
-    if not public.v11_has_permission(v_existing.branch_id, 'customer_payments', 'add') then raise exception 'Branch access denied'; end if;
-    return jsonb_build_object('payment_id',v_existing.id,'transaction_id',v_existing.transaction_id,'duplicate',true);
-  end if;
-
-  select * into v_invoice from public.invoices where id=p_invoice_id for update;
-  if not found then raise exception 'Invoice not found'; end if;
-  if not public.v11_has_permission(v_invoice.branch_id, 'customer_payments', 'add') then raise exception 'Customer payment permission required'; end if;
-
-  v_balance := coalesce(v_invoice.amount,0)-coalesce(v_invoice.paid,0);
-  if p_amount > v_balance then raise exception 'Payment exceeds outstanding balance'; end if;
-  v_new_paid := coalesce(v_invoice.paid,0)+p_amount;
-
-  insert into public.transactions(type,category,description,amount,customer_id,booking_id,transaction_date,currency,branch_id)
-  values ('Income','Customer Payment','Payment received for invoice '||v_invoice.invoice_no,
-    p_amount,v_invoice.customer_id,v_invoice.booking_id,coalesce(p_payment_date,current_date),
-    coalesce(v_invoice.currency,'PKR'),v_invoice.branch_id)
-  returning id into v_transaction_id;
-
-  update public.invoices
-    set paid=v_new_paid,
-        status=case when v_new_paid>=coalesce(v_invoice.amount,0) then 'Paid'
-                    when v_new_paid>0 then 'Partial' else 'Pending' end
-    where id=p_invoice_id;
-
-  insert into public.customer_payments(customer_id,invoice_id,amount,currency,payment_date,
-    payment_method,reference,notes,transaction_id,created_by,branch_id,idempotency_key)
-  values (v_invoice.customer_id,p_invoice_id,p_amount,coalesce(v_invoice.currency,'PKR'),
-    coalesce(p_payment_date,current_date),nullif(trim(coalesce(p_payment_method,'')),''),
-    nullif(trim(coalesce(p_reference,'')),''),nullif(trim(coalesce(p_notes,'')),''),
-    v_transaction_id,auth.uid(),v_invoice.branch_id,p_request_id)
-  returning id into v_payment_id;
-
-  return jsonb_build_object('payment_id',v_payment_id,'transaction_id',v_transaction_id,'duplicate',false);
-end;
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.refund_customer_payment(p_payment_id uuid, p_amount numeric, p_refund_date date, p_payment_method text, p_reference text, p_notes text, p_request_id uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-declare
-  v_payment public.customer_payments%rowtype;
-  v_invoice public.invoices%rowtype;
-  v_refunded numeric(14,2);
-  v_transaction_id uuid;
-  v_refund_id uuid;
-  v_currency text;
-  v_existing_branch uuid;
-begin
-  if auth.uid() is null then raise exception 'Authentication required'; end if;
-  if p_request_id is null then raise exception 'Refund request ID required'; end if;
-  if p_amount is null or p_amount <= 0 then raise exception 'Refund amount must be greater than zero'; end if;
-  if p_amount <> round(p_amount,2) then raise exception 'Refund amount supports at most two decimal places'; end if;
-
-  perform pg_advisory_xact_lock(hashtextextended(p_request_id::text, 0));
-  select id, branch_id into v_refund_id, v_existing_branch
-    from public.customer_refunds where idempotency_key = p_request_id;
-  if found then
-    if not public.v11_has_permission(v_existing_branch, 'customer_refunds', 'add') then raise exception 'Branch access denied'; end if;
-    return jsonb_build_object('refund_id',v_refund_id,'duplicate',true);
-  end if;
-
-  select * into v_payment from public.customer_payments
-    where id = p_payment_id for update;
-  if not found then raise exception 'Customer payment not found'; end if;
-  if not public.v11_has_permission(v_payment.branch_id, 'customer_refunds', 'add') then
-    raise exception 'Manager or owner access required';
-  end if;
-
-  select * into v_invoice from public.invoices
-    where id = v_payment.invoice_id for update;
-  if not found then raise exception 'Related invoice not found'; end if;
-
-  select coalesce(sum(amount),0) into v_refunded
-    from public.customer_refunds where payment_id = p_payment_id;
-  if p_amount > (v_payment.amount - v_refunded) then
-    raise exception 'Refund exceeds the unrefunded amount of this payment';
-  end if;
-  if p_amount > coalesce(v_invoice.paid,0) then
-    raise exception 'Refund exceeds the invoice paid balance';
-  end if;
-
-  v_currency := upper(coalesce(v_payment.currency,'PKR'));
-  if v_currency not in ('PKR','SAR','USD') then raise exception 'Unsupported currency'; end if;
-
-  insert into public.transactions(type,category,description,amount,customer_id,booking_id,transaction_date,currency,branch_id)
-  values ('Expense','Customer Refund','Refund for invoice '||coalesce(v_invoice.invoice_no,v_invoice.id::text),
-    p_amount,v_payment.customer_id,v_invoice.booking_id,coalesce(p_refund_date,current_date),v_currency,v_payment.branch_id)
-  returning id into v_transaction_id;
-
-  insert into public.customer_refunds(customer_id,invoice_id,payment_id,amount,currency,refund_date,
-    payment_method,reference,notes,transaction_id,idempotency_key,branch_id,created_by)
-  values (v_payment.customer_id,v_payment.invoice_id,v_payment.id,p_amount,v_currency,
-    coalesce(p_refund_date,current_date),nullif(trim(coalesce(p_payment_method,'')), ''),
-    nullif(trim(coalesce(p_reference,'')), ''),nullif(trim(coalesce(p_notes,'')), ''),
-    v_transaction_id,p_request_id,v_payment.branch_id,auth.uid())
-  returning id into v_refund_id;
-
-  update public.invoices
-    set paid = greatest(0,coalesce(paid,0)-p_amount),
-        status = case
-          when greatest(0,coalesce(paid,0)-p_amount) >= coalesce(amount,0) then 'Paid'
-          when greatest(0,coalesce(paid,0)-p_amount) > 0 then 'Partial'
-          else 'Pending'
-        end
-    where id = v_invoice.id;
-
-  return jsonb_build_object('refund_id',v_refund_id,'transaction_id',v_transaction_id,'duplicate',false);
-end;
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.restore_customer_refund_record(p_record jsonb)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-declare
-  v_id uuid := nullif(p_record->>'id','')::uuid;
-  v_payment_id uuid := nullif(p_record->>'payment_id','')::uuid;
-  v_invoice_id uuid := nullif(p_record->>'invoice_id','')::uuid;
-  v_transaction_id uuid := nullif(p_record->>'transaction_id','')::uuid;
-  v_branch_id uuid := nullif(p_record->>'branch_id','')::uuid;
-  v_customer_id uuid := nullif(p_record->>'customer_id','')::uuid;
-  v_request_id uuid := nullif(p_record->>'idempotency_key','')::uuid;
-  v_amount numeric := nullif(p_record->>'amount','')::numeric;
-  v_currency text := upper(coalesce(p_record->>'currency','PKR'));
-  v_payment public.customer_payments%rowtype;
-  v_invoice public.invoices%rowtype;
-  v_tx public.transactions%rowtype;
-  v_existing_branch uuid;
-  v_refunded numeric;
-begin
-  if auth.uid() is null then raise exception 'Authentication required'; end if;
-  if v_id is null or v_payment_id is null or v_invoice_id is null or
-     v_transaction_id is null or v_branch_id is null or
-     v_customer_id is null or v_request_id is null or
-     v_amount is null or v_amount <= 0 or v_amount <> round(v_amount,2) then
-    raise exception 'Backup refund record is incomplete';
-  end if;
-  if v_currency not in ('PKR','SAR','USD') then raise exception 'Unsupported currency'; end if;
-  if not public.v11_can_manage_branch(v_branch_id) then raise exception 'Manager or owner access required'; end if;
-
-  select branch_id into v_existing_branch from public.customer_refunds
-    where id = v_id or idempotency_key = v_request_id limit 1;
-  if found then
-    if v_existing_branch <> v_branch_id then raise exception 'Refund ID belongs to another branch'; end if;
-    return jsonb_build_object('restored',false,'duplicate',true);
-  end if;
-
-  select * into v_payment from public.customer_payments where id=v_payment_id;
-  if not found or v_payment.invoice_id<>v_invoice_id or
-     v_payment.customer_id<>v_customer_id or v_payment.branch_id<>v_branch_id or
-     upper(coalesce(v_payment.currency,'PKR'))<>v_currency then
-    raise exception 'Refund does not match its original payment';
-  end if;
-  select * into v_invoice from public.invoices where id=v_invoice_id;
-  if not found or v_invoice.branch_id<>v_branch_id or v_invoice.customer_id<>v_customer_id then
-    raise exception 'Refund does not match its invoice';
-  end if;
-  select * into v_tx from public.transactions where id=v_transaction_id;
-  if not found or v_tx.branch_id<>v_branch_id or lower(v_tx.type)<>'expense' or
-     v_tx.category<>'Customer Refund' or v_tx.amount<>v_amount or
-     upper(coalesce(v_tx.currency,'PKR'))<>v_currency then
-    raise exception 'Refund transaction does not match the backup record';
-  end if;
-
-  select coalesce(sum(amount),0) into v_refunded
-    from public.customer_refunds where payment_id=v_payment_id;
-  if v_refunded+v_amount>v_payment.amount then
-    raise exception 'Restored refunds exceed the original payment';
-  end if;
-
-  insert into public.customer_refunds(
-    id,customer_id,invoice_id,payment_id,amount,currency,refund_date,
-    payment_method,reference,notes,transaction_id,idempotency_key,branch_id,created_by,created_at
-  ) values (
-    v_id,v_customer_id,v_invoice_id,v_payment_id,v_amount,v_currency,
-    coalesce(nullif(p_record->>'refund_date','')::date,current_date),
-    nullif(p_record->>'payment_method',''),nullif(p_record->>'reference',''),
-    nullif(p_record->>'notes',''),v_transaction_id,v_request_id,v_branch_id,
-    nullif(p_record->>'created_by','')::uuid,
-    coalesce(nullif(p_record->>'created_at','')::timestamptz,now())
-  );
-  return jsonb_build_object('restored',true,'duplicate',false);
-end;
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.restore_v11_branch_transfer_record(p_record jsonb, p_active_branch_id uuid)
- RETURNS uuid
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public', 'auth'
-AS $function$
-declare
-  v_id uuid;
-  v_from uuid;
-  v_to uuid;
-  v_requested_by uuid;
-  v_approved_by uuid;
-  v_completed_by uuid;
-  v_amount numeric;
-  v_currency text;
-  v_status text;
-  v_date date;
-begin
-  if auth.uid() is null then raise exception 'Authentication required'; end if;
-  if not public.is_owner() then raise exception 'Owner permission required for branch transfer restore'; end if;
-  if jsonb_typeof(p_record) <> 'object' then raise exception 'Invalid branch transfer backup record'; end if;
-  v_id := (p_record->>'id')::uuid;
-  v_from := (p_record->>'from_branch_id')::uuid;
-  v_to := (p_record->>'to_branch_id')::uuid;
-  v_amount := (p_record->>'amount')::numeric;
-  v_currency := upper(coalesce(p_record->>'currency',''));
-  v_status := p_record->>'status';
-  v_date := (p_record->>'transfer_date')::date;
-  v_requested_by := nullif(p_record->>'requested_by','')::uuid;
-  v_approved_by := nullif(p_record->>'approved_by','')::uuid;
-  v_completed_by := nullif(p_record->>'completed_by','')::uuid;
-  if v_id is null or v_from is null or v_to is null or v_from=v_to then raise exception 'Invalid branch transfer identifiers'; end if;
-  if p_active_branch_id is null or (v_from<>p_active_branch_id and v_to<>p_active_branch_id) then raise exception 'Transfer does not belong to the selected branch'; end if;
-  if not exists(select 1 from public.branches where id=v_from) or not exists(select 1 from public.branches where id=v_to) then raise exception 'One or both transfer branches no longer exist'; end if;
-  if v_amount is null or v_amount<=0 or v_currency not in ('PKR','SAR','USD') or v_status not in ('pending','approved','rejected','completed','cancelled') then raise exception 'Invalid branch transfer amount, currency or status'; end if;
-  if v_date is null then raise exception 'Transfer date is required'; end if;
-  if v_requested_by is null or not exists(select 1 from auth.users where id=v_requested_by) then v_requested_by:=auth.uid(); end if;
-  if v_approved_by is not null and not exists(select 1 from auth.users where id=v_approved_by) then v_approved_by:=null; end if;
-  if v_completed_by is not null and not exists(select 1 from auth.users where id=v_completed_by) then v_completed_by:=null; end if;
-  insert into public.branch_transfers(id,from_branch_id,to_branch_id,amount,currency,transfer_date,status,notes,requested_by,approved_by,completed_by,created_at,updated_at)
-  values(v_id,v_from,v_to,v_amount,v_currency,v_date,v_status,nullif(p_record->>'notes',''),v_requested_by,v_approved_by,v_completed_by,coalesce(nullif(p_record->>'created_at','')::timestamptz,now()),coalesce(nullif(p_record->>'updated_at','')::timestamptz,now()))
-  on conflict(id) do update set from_branch_id=excluded.from_branch_id,to_branch_id=excluded.to_branch_id,amount=excluded.amount,currency=excluded.currency,transfer_date=excluded.transfer_date,status=excluded.status,notes=excluded.notes,requested_by=excluded.requested_by,approved_by=excluded.approved_by,completed_by=excluded.completed_by,updated_at=excluded.updated_at;
-  return v_id;
-end;
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.restore_v11_voucher_record(p_record jsonb)
- RETURNS uuid
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public', 'auth'
-AS $function$
-declare
-  v_id uuid;
-  v_branch uuid;
-  v_type text;
-  v_amount numeric;
-  v_currency text;
-  v_tx_id uuid;
-  v_tx_type text;
-  v_tx_amount numeric;
-  v_tx_currency text;
-  v_tx_branch uuid;
-begin
-  if auth.uid() is null then raise exception 'Authentication required'; end if;
-  if jsonb_typeof(p_record) <> 'object' then raise exception 'Invalid voucher backup record'; end if;
-  v_id := (p_record->>'id')::uuid;
-  v_branch := (p_record->>'branch_id')::uuid;
-  v_type := p_record->>'voucher_type';
-  v_amount := (p_record->>'amount')::numeric;
-  v_currency := p_record->>'currency';
-  v_tx_id := nullif(p_record->>'transaction_id','')::uuid;
-  if v_id is null or v_branch is null or not public.v11_has_permission(v_branch,'vouchers','add') then
-    raise exception 'Voucher restore permission denied';
-  end if;
-  if v_type not in ('Payment Voucher','Receipt Voucher','Journal Voucher','Expense Voucher') or v_amount is null or v_amount<=0 or v_currency not in ('PKR','SAR','USD') then
-    raise exception 'Invalid voucher backup data';
-  end if;
-  if nullif(trim(p_record->>'voucher_no'),'') is null or nullif(trim(p_record->>'narration'),'') is null then
-    raise exception 'Voucher number and narration are required';
-  end if;
-  if v_type='Journal Voucher' then
-    if v_tx_id is not null or nullif(trim(p_record->>'debit_account'),'') is null or nullif(trim(p_record->>'credit_account'),'') is null or trim(p_record->>'debit_account')=trim(p_record->>'credit_account') then
-      raise exception 'Invalid journal voucher backup record';
-    end if;
-  else
-    if v_tx_id is null then raise exception 'Accounting transaction is missing from voucher backup'; end if;
-    select type,amount,currency,branch_id into v_tx_type,v_tx_amount,v_tx_currency,v_tx_branch
-      from public.transactions where id=v_tx_id;
-    if not found or v_tx_branch<>v_branch or v_tx_amount<>v_amount or v_tx_currency<>v_currency then
-      raise exception 'Linked accounting transaction does not match voucher';
-    end if;
-    if (v_type='Receipt Voucher' and v_tx_type<>'Income') or (v_type in ('Payment Voucher','Expense Voucher') and v_tx_type<>'Expense') then
-      raise exception 'Linked accounting transaction type does not match voucher';
-    end if;
-  end if;
-
-  perform set_config('app.voucher_restore','on',true);
-  insert into public.vouchers(id,branch_id,voucher_no,voucher_type,voucher_date,amount,currency,party_name,narration,debit_account,credit_account,payment_method,reference,transaction_id,created_by,created_at)
-  values(v_id,v_branch,p_record->>'voucher_no',v_type,(p_record->>'voucher_date')::date,v_amount,v_currency,nullif(p_record->>'party_name',''),p_record->>'narration',nullif(p_record->>'debit_account',''),nullif(p_record->>'credit_account',''),nullif(p_record->>'payment_method',''),nullif(p_record->>'reference',''),v_tx_id,auth.uid(),coalesce((p_record->>'created_at')::timestamptz,now()))
-  on conflict(id) do update set
-    voucher_no=excluded.voucher_no,voucher_type=excluded.voucher_type,voucher_date=excluded.voucher_date,
-    amount=excluded.amount,currency=excluded.currency,party_name=excluded.party_name,narration=excluded.narration,
-    debit_account=excluded.debit_account,credit_account=excluded.credit_account,payment_method=excluded.payment_method,
-    reference=excluded.reference,transaction_id=excluded.transaction_id;
-  return v_id;
 end;
 $function$
 ;
@@ -1346,32 +677,6 @@ end;
 $function$
 ;
 
-CREATE OR REPLACE FUNCTION public.v11_approve_branch_transfer(p_transfer_id uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-DECLARE
-  v_transfer public.branch_transfers%ROWTYPE;
-BEGIN
-  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;
-  SELECT * INTO v_transfer FROM public.branch_transfers WHERE id=p_transfer_id FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'Transfer not found'; END IF;
-  IF NOT public.is_owner() AND NOT public.v11_is_manager_for_branch(v_transfer.to_branch_id) THEN
-    RAISE EXCEPTION 'Destination branch manager approval required';
-  END IF;
-  IF v_transfer.status <> 'pending' THEN
-    RAISE EXCEPTION 'Only pending transfers can be approved';
-  END IF;
-  UPDATE public.branch_transfers
-  SET status='approved', approved_by=auth.uid(), updated_at=now()
-  WHERE id=p_transfer_id;
-  RETURN jsonb_build_object('success',true,'transfer_id',p_transfer_id,'status','approved');
-END;
-$function$
-;
-
 CREATE OR REPLACE FUNCTION public.v11_assign_voucher_number()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -1386,156 +691,6 @@ begin
     from public.vouchers where branch_id=new.branch_id and voucher_no like prefix || '%';
   new.voucher_no := prefix || lpad(next_no::text,6,'0');
   return new;
-end;
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.v11_can_manage_branch(p_branch_id uuid)
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-  SELECT public.is_owner()
-      OR public.v11_is_manager_for_branch(p_branch_id);
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.v11_complete_branch_transfer(p_transfer_id uuid)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-DECLARE
-  v_transfer public.branch_transfers%ROWTYPE;
-  v_expense_id uuid;
-  v_income_id uuid;
-  v_count integer;
-BEGIN
-  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;
-  SELECT * INTO v_transfer FROM public.branch_transfers WHERE id=p_transfer_id FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'Transfer not found'; END IF;
-  IF NOT public.is_owner() AND NOT public.v11_is_manager_for_branch(v_transfer.from_branch_id) THEN
-    RAISE EXCEPTION 'Source branch manager or owner required';
-  END IF;
-  IF v_transfer.status <> 'approved' THEN RAISE EXCEPTION 'Transfer must be approved first'; END IF;
-
-  SELECT count(*) INTO v_count FROM public.transactions WHERE transfer_id=p_transfer_id;
-  IF v_count <> 0 THEN RAISE EXCEPTION 'Transfer ledger entries already exist'; END IF;
-
-  INSERT INTO public.transactions(
-    type,category,description,amount,transaction_date,currency,branch_id,transfer_id
-  )
-  VALUES(
-    'Expense','Branch Transfer','Transfer sent to branch '||v_transfer.to_branch_id::text,
-    v_transfer.amount,v_transfer.transfer_date,v_transfer.currency,v_transfer.from_branch_id,p_transfer_id
-  ) RETURNING id INTO v_expense_id;
-
-  INSERT INTO public.transactions(
-    type,category,description,amount,transaction_date,currency,branch_id,transfer_id
-  )
-  VALUES(
-    'Income','Branch Transfer','Transfer received from branch '||v_transfer.from_branch_id::text,
-    v_transfer.amount,v_transfer.transfer_date,v_transfer.currency,v_transfer.to_branch_id,p_transfer_id
-  ) RETURNING id INTO v_income_id;
-
-  UPDATE public.branch_transfers
-  SET status='completed',completed_by=auth.uid(),updated_at=now()
-  WHERE id=p_transfer_id;
-
-  RETURN jsonb_build_object(
-    'success',true,'transfer_id',p_transfer_id,
-    'expense_transaction_id',v_expense_id,'income_transaction_id',v_income_id,'status','completed'
-  );
-END;
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.v11_enforce_branch_id()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-DECLARE
-  v_branch_id uuid;
-  v_count integer;
-BEGIN
-  IF TG_OP = 'UPDATE' AND NEW.branch_id IS DISTINCT FROM OLD.branch_id THEN
-    RAISE EXCEPTION 'Changing record branch is not allowed';
-  END IF;
-
-  IF public.is_owner() THEN
-    IF NEW.branch_id IS NULL THEN
-      SELECT b.id INTO v_branch_id
-      FROM public.branches b
-      WHERE b.is_main = true AND b.is_active = true
-      ORDER BY b.created_at
-      LIMIT 1;
-      IF v_branch_id IS NULL THEN
-        RAISE EXCEPTION 'No active main branch is configured';
-      END IF;
-      NEW.branch_id := v_branch_id;
-    END IF;
-    RETURN NEW;
-  END IF;
-
-  IF NEW.branch_id IS NULL THEN
-    SELECT COUNT(*) INTO v_count
-    FROM public.branch_memberships bm
-    WHERE bm.user_id = auth.uid() AND bm.is_active = true;
-
-    IF v_count = 1 THEN
-      SELECT bm.branch_id INTO v_branch_id
-      FROM public.branch_memberships bm
-      WHERE bm.user_id = auth.uid() AND bm.is_active = true
-      LIMIT 1;
-    END IF;
-
-    IF v_count <> 1 THEN
-      RAISE EXCEPTION 'Select an active branch membership';
-    END IF;
-    NEW.branch_id := v_branch_id;
-  END IF;
-
-  IF NOT public.has_branch_access(NEW.branch_id) THEN
-    RAISE EXCEPTION 'You do not have access to this branch';
-  END IF;
-  RETURN NEW;
-END;
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.v11_has_permission(p_branch_id uuid, p_module text, p_action text)
- RETURNS boolean
- LANGUAGE plpgsql
- STABLE SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-declare
-  v_role text;
-  v_value text;
-begin
-  if auth.uid() is null then return false; end if;
-  if public.is_owner() then return true; end if;
-  select bm.role into v_role
-  from public.branch_memberships bm
-  where bm.branch_id=p_branch_id and bm.user_id=auth.uid() and bm.is_active=true
-  limit 1;
-  if v_role is null then return false; end if;
-  select bmp.permissions #>> array[p_module,p_action]
-    into v_value
-  from public.branch_member_permissions bmp
-  where bmp.branch_id=p_branch_id and bmp.user_id=auth.uid()
-  limit 1;
-  if v_value is not null then return v_value = 'true'; end if;
-  if v_role='manager' then return true; end if;
-  if v_role='staff' then
-    return p_module in ('customers','bookings','tickets','visas','umrah_cases')
-      and p_action in ('view','add','edit');
-  end if;
-  return false;
 end;
 $function$
 ;
@@ -1703,30 +858,6 @@ end;
 $function$
 ;
 
-CREATE OR REPLACE FUNCTION public.v11_protect_booking_financials()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-BEGIN
-  IF public.v11_is_staff_for_branch(NEW.branch_id) THEN
-    IF TG_OP = 'INSERT' THEN
-      NEW.total := 0;
-      NEW.paid := 0;
-    ELSE
-      IF NEW.total IS DISTINCT FROM OLD.total
-         OR NEW.paid IS DISTINCT FROM OLD.paid THEN
-        RAISE EXCEPTION 'Staff cannot change booking financial amounts';
-      END IF;
-    END IF;
-  END IF;
-
-  RETURN NEW;
-END;
-$function$
-;
-
 CREATE OR REPLACE FUNCTION public.v11_protect_parent_branch_links()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -1883,61 +1014,6 @@ BEGIN
 
     RETURN NEW;
 END;
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.v11_protect_umrah_financials()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-BEGIN
-  IF public.v11_is_staff_for_branch(NEW.branch_id) THEN
-    IF TG_OP = 'INSERT' THEN
-      NEW.amount := 0;
-      NEW.paid := 0;
-    ELSE
-      IF NEW.amount IS DISTINCT FROM OLD.amount
-         OR NEW.paid IS DISTINCT FROM OLD.paid
-         OR NEW.currency IS DISTINCT FROM OLD.currency THEN
-        RAISE EXCEPTION 'Staff cannot change Umrah financial records';
-      END IF;
-    END IF;
-  END IF;
-
-  RETURN NEW;
-END;
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.v11_request_branch_transfer(p_from_branch_id uuid, p_to_branch_id uuid, p_amount numeric, p_currency text, p_transfer_date date, p_notes text)
- RETURNS jsonb
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'pg_catalog', 'public'
-AS $function$
-declare v_id uuid; v_currency text;
-begin
-  if auth.uid() is null then raise exception 'Authentication required'; end if;
-  if p_from_branch_id is null or p_to_branch_id is null or p_from_branch_id=p_to_branch_id then
-    raise exception 'Invalid transfer branches';
-  end if;
-  if not public.v11_can_manage_branch(p_from_branch_id) then
-    raise exception 'Source branch manager or owner required';
-  end if;
-  if not exists(select 1 from public.branches where id=p_to_branch_id and is_active=true) then
-    raise exception 'Destination branch is not active';
-  end if;
-  if p_amount is null or p_amount<=0 then raise exception 'Transfer amount must be greater than zero'; end if;
-  v_currency:=upper(trim(coalesce(p_currency,'PKR')));
-  if v_currency not in ('PKR','SAR','USD') then raise exception 'Unsupported currency'; end if;
-  insert into public.branch_transfers(from_branch_id,to_branch_id,amount,currency,transfer_date,status,notes,requested_by)
-  values(p_from_branch_id,p_to_branch_id,p_amount,v_currency,coalesce(p_transfer_date,current_date),
-    'pending',nullif(trim(p_notes),''),auth.uid())
-  returning id into v_id;
-  return jsonb_build_object('success',true,'transfer_id',v_id,'status','pending');
-end;
 $function$
 ;
 
@@ -2105,6 +1181,930 @@ BEGIN
 
   RETURN NEW;
 END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.has_branch_access(p_branch_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT public.is_owner()
+      OR EXISTS (
+        SELECT 1
+        FROM public.branch_memberships bm
+        WHERE bm.branch_id = p_branch_id
+          AND bm.user_id = auth.uid()
+          AND bm.is_active = true
+      );
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.restore_v11_branch_transfer_record(p_record jsonb, p_active_branch_id uuid)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'auth'
+AS $function$
+declare
+  v_id uuid;
+  v_from uuid;
+  v_to uuid;
+  v_requested_by uuid;
+  v_approved_by uuid;
+  v_completed_by uuid;
+  v_amount numeric;
+  v_currency text;
+  v_status text;
+  v_date date;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if not public.is_owner() then raise exception 'Owner permission required for branch transfer restore'; end if;
+  if jsonb_typeof(p_record) <> 'object' then raise exception 'Invalid branch transfer backup record'; end if;
+  v_id := (p_record->>'id')::uuid;
+  v_from := (p_record->>'from_branch_id')::uuid;
+  v_to := (p_record->>'to_branch_id')::uuid;
+  v_amount := (p_record->>'amount')::numeric;
+  v_currency := upper(coalesce(p_record->>'currency',''));
+  v_status := p_record->>'status';
+  v_date := (p_record->>'transfer_date')::date;
+  v_requested_by := nullif(p_record->>'requested_by','')::uuid;
+  v_approved_by := nullif(p_record->>'approved_by','')::uuid;
+  v_completed_by := nullif(p_record->>'completed_by','')::uuid;
+  if v_id is null or v_from is null or v_to is null or v_from=v_to then raise exception 'Invalid branch transfer identifiers'; end if;
+  if p_active_branch_id is null or (v_from<>p_active_branch_id and v_to<>p_active_branch_id) then raise exception 'Transfer does not belong to the selected branch'; end if;
+  if not exists(select 1 from public.branches where id=v_from) or not exists(select 1 from public.branches where id=v_to) then raise exception 'One or both transfer branches no longer exist'; end if;
+  if v_amount is null or v_amount<=0 or v_currency not in ('PKR','SAR','USD') or v_status not in ('pending','approved','rejected','completed','cancelled') then raise exception 'Invalid branch transfer amount, currency or status'; end if;
+  if v_date is null then raise exception 'Transfer date is required'; end if;
+  if v_requested_by is null or not exists(select 1 from auth.users where id=v_requested_by) then v_requested_by:=auth.uid(); end if;
+  if v_approved_by is not null and not exists(select 1 from auth.users where id=v_approved_by) then v_approved_by:=null; end if;
+  if v_completed_by is not null and not exists(select 1 from auth.users where id=v_completed_by) then v_completed_by:=null; end if;
+  insert into public.branch_transfers(id,from_branch_id,to_branch_id,amount,currency,transfer_date,status,notes,requested_by,approved_by,completed_by,created_at,updated_at)
+  values(v_id,v_from,v_to,v_amount,v_currency,v_date,v_status,nullif(p_record->>'notes',''),v_requested_by,v_approved_by,v_completed_by,coalesce(nullif(p_record->>'created_at','')::timestamptz,now()),coalesce(nullif(p_record->>'updated_at','')::timestamptz,now()))
+  on conflict(id) do update set from_branch_id=excluded.from_branch_id,to_branch_id=excluded.to_branch_id,amount=excluded.amount,currency=excluded.currency,transfer_date=excluded.transfer_date,status=excluded.status,notes=excluded.notes,requested_by=excluded.requested_by,approved_by=excluded.approved_by,completed_by=excluded.completed_by,updated_at=excluded.updated_at;
+  return v_id;
+end;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.v11_approve_branch_transfer(p_transfer_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+DECLARE
+  v_transfer public.branch_transfers%ROWTYPE;
+BEGIN
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;
+  SELECT * INTO v_transfer FROM public.branch_transfers WHERE id=p_transfer_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Transfer not found'; END IF;
+  IF NOT public.is_owner() AND NOT public.v11_is_manager_for_branch(v_transfer.to_branch_id) THEN
+    RAISE EXCEPTION 'Destination branch manager approval required';
+  END IF;
+  IF v_transfer.status <> 'pending' THEN
+    RAISE EXCEPTION 'Only pending transfers can be approved';
+  END IF;
+  UPDATE public.branch_transfers
+  SET status='approved', approved_by=auth.uid(), updated_at=now()
+  WHERE id=p_transfer_id;
+  RETURN jsonb_build_object('success',true,'transfer_id',p_transfer_id,'status','approved');
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.v11_can_manage_branch(p_branch_id uuid)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+  SELECT public.is_owner()
+      OR public.v11_is_manager_for_branch(p_branch_id);
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.v11_complete_branch_transfer(p_transfer_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+DECLARE
+  v_transfer public.branch_transfers%ROWTYPE;
+  v_expense_id uuid;
+  v_income_id uuid;
+  v_count integer;
+BEGIN
+  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;
+  SELECT * INTO v_transfer FROM public.branch_transfers WHERE id=p_transfer_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Transfer not found'; END IF;
+  IF NOT public.is_owner() AND NOT public.v11_is_manager_for_branch(v_transfer.from_branch_id) THEN
+    RAISE EXCEPTION 'Source branch manager or owner required';
+  END IF;
+  IF v_transfer.status <> 'approved' THEN RAISE EXCEPTION 'Transfer must be approved first'; END IF;
+
+  SELECT count(*) INTO v_count FROM public.transactions WHERE transfer_id=p_transfer_id;
+  IF v_count <> 0 THEN RAISE EXCEPTION 'Transfer ledger entries already exist'; END IF;
+
+  INSERT INTO public.transactions(
+    type,category,description,amount,transaction_date,currency,branch_id,transfer_id
+  )
+  VALUES(
+    'Expense','Branch Transfer','Transfer sent to branch '||v_transfer.to_branch_id::text,
+    v_transfer.amount,v_transfer.transfer_date,v_transfer.currency,v_transfer.from_branch_id,p_transfer_id
+  ) RETURNING id INTO v_expense_id;
+
+  INSERT INTO public.transactions(
+    type,category,description,amount,transaction_date,currency,branch_id,transfer_id
+  )
+  VALUES(
+    'Income','Branch Transfer','Transfer received from branch '||v_transfer.from_branch_id::text,
+    v_transfer.amount,v_transfer.transfer_date,v_transfer.currency,v_transfer.to_branch_id,p_transfer_id
+  ) RETURNING id INTO v_income_id;
+
+  UPDATE public.branch_transfers
+  SET status='completed',completed_by=auth.uid(),updated_at=now()
+  WHERE id=p_transfer_id;
+
+  RETURN jsonb_build_object(
+    'success',true,'transfer_id',p_transfer_id,
+    'expense_transaction_id',v_expense_id,'income_transaction_id',v_income_id,'status','completed'
+  );
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.v11_has_permission(p_branch_id uuid, p_module text, p_action text)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+declare
+  v_role text;
+  v_value text;
+begin
+  if auth.uid() is null then return false; end if;
+  if public.is_owner() then return true; end if;
+  select bm.role into v_role
+  from public.branch_memberships bm
+  where bm.branch_id=p_branch_id and bm.user_id=auth.uid() and bm.is_active=true
+  limit 1;
+  if v_role is null then return false; end if;
+  select bmp.permissions #>> array[p_module,p_action]
+    into v_value
+  from public.branch_member_permissions bmp
+  where bmp.branch_id=p_branch_id and bmp.user_id=auth.uid()
+  limit 1;
+  if v_value is not null then return v_value = 'true'; end if;
+  if v_role='manager' then return true; end if;
+  if v_role='staff' then
+    return p_module in ('customers','bookings','tickets','visas','umrah_cases')
+      and p_action in ('view','add','edit');
+  end if;
+  return false;
+end;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.v11_protect_booking_financials()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+BEGIN
+  IF public.v11_is_staff_for_branch(NEW.branch_id) THEN
+    IF TG_OP = 'INSERT' THEN
+      NEW.total := 0;
+      NEW.paid := 0;
+    ELSE
+      IF NEW.total IS DISTINCT FROM OLD.total
+         OR NEW.paid IS DISTINCT FROM OLD.paid THEN
+        RAISE EXCEPTION 'Staff cannot change booking financial amounts';
+      END IF;
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.v11_protect_umrah_financials()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+BEGIN
+  IF public.v11_is_staff_for_branch(NEW.branch_id) THEN
+    IF TG_OP = 'INSERT' THEN
+      NEW.amount := 0;
+      NEW.paid := 0;
+    ELSE
+      IF NEW.amount IS DISTINCT FROM OLD.amount
+         OR NEW.paid IS DISTINCT FROM OLD.paid
+         OR NEW.currency IS DISTINCT FROM OLD.currency THEN
+        RAISE EXCEPTION 'Staff cannot change Umrah financial records';
+      END IF;
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.create_cashbook_entry(p_branch_id uuid, p_entry_type text, p_amount numeric, p_currency text, p_date date, p_description text, p_category text, p_account_type text, p_account_name text, p_payment_method text, p_reference text)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+declare v_id uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if not public.v11_has_permission(p_branch_id,'cashbook','add') then raise exception 'Cashbook add permission required'; end if;
+  if p_entry_type not in ('Income','Expense') then raise exception 'Invalid cashbook entry type'; end if;
+  if p_amount is null or p_amount <= 0 then raise exception 'Amount must be greater than zero'; end if;
+  if p_currency not in ('PKR','SAR','USD') then raise exception 'Invalid currency'; end if;
+  if p_account_type not in ('cash','bank') then raise exception 'Invalid account type'; end if;
+  if coalesce(trim(p_description),'') = '' then raise exception 'Description is required'; end if;
+  if p_account_type='bank' and coalesce(trim(p_account_name),'')='' then raise exception 'Bank account name is required'; end if;
+  insert into public.transactions(type,amount,currency,transaction_date,description,category,branch_id,account_type,account_name,payment_method,reference)
+  values (p_entry_type,p_amount,p_currency,coalesce(p_date,current_date),trim(p_description),nullif(trim(p_category),''),p_branch_id,p_account_type,coalesce(nullif(trim(p_account_name),''),'Cash in Hand'),nullif(trim(p_payment_method),''),nullif(trim(p_reference),''))
+  returning id into v_id;
+  return v_id;
+end;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.create_cashbook_transfer(p_branch_id uuid, p_date date, p_amount numeric, p_currency text, p_from_type text, p_from_name text, p_to_type text, p_to_name text, p_reference text, p_notes text)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+declare v_id uuid; v_from_name text; v_to_name text;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if not public.v11_has_permission(p_branch_id,'cashbook','add') then raise exception 'Cashbook add permission required'; end if;
+  if p_amount is null or p_amount <= 0 then raise exception 'Amount must be greater than zero'; end if;
+  if p_currency not in ('PKR','SAR','USD') then raise exception 'Invalid currency'; end if;
+  if p_from_type not in ('cash','bank') or p_to_type not in ('cash','bank') then raise exception 'Invalid account type'; end if;
+  v_from_name:=case when p_from_type='cash' then 'Cash in Hand' else nullif(trim(p_from_name),'') end;
+  v_to_name:=case when p_to_type='cash' then 'Cash in Hand' else nullif(trim(p_to_name),'') end;
+  if v_from_name is null or v_to_name is null then raise exception 'Bank account names are required'; end if;
+  if p_from_type=p_to_type and lower(v_from_name)=lower(v_to_name) then raise exception 'Choose two different accounts'; end if;
+  insert into public.cashbook_transfers(branch_id,transfer_date,amount,currency,from_account_type,from_account_name,to_account_type,to_account_name,reference,notes,created_by)
+  values(p_branch_id,coalesce(p_date,current_date),p_amount,p_currency,p_from_type,v_from_name,p_to_type,v_to_name,nullif(trim(p_reference),''),nullif(trim(p_notes),''),auth.uid())
+  returning id into v_id;
+  insert into public.transactions(type,amount,currency,transaction_date,description,category,branch_id,account_type,account_name,reference,cashbook_transfer_id)
+  values('Expense',p_amount,p_currency,coalesce(p_date,current_date),'Transfer to '||v_to_name,'Cash/Bank Transfer',p_branch_id,p_from_type,v_from_name,nullif(trim(p_reference),''),v_id);
+  insert into public.transactions(type,amount,currency,transaction_date,description,category,branch_id,account_type,account_name,reference,cashbook_transfer_id)
+  values('Income',p_amount,p_currency,coalesce(p_date,current_date),'Transfer from '||v_from_name,'Cash/Bank Transfer',p_branch_id,p_to_type,v_to_name,nullif(trim(p_reference),''),v_id);
+  return v_id;
+end;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.create_supplier_bill(p_supplier_id uuid, p_bill_no text, p_bill_date date, p_amount numeric, p_currency text, p_notes text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+DECLARE
+  v_bill_id uuid;
+  v_currency text;
+  v_branch_id uuid;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+
+  SELECT branch_id INTO v_branch_id
+  FROM public.suppliers WHERE id = p_supplier_id;
+
+  IF NOT FOUND THEN RAISE EXCEPTION 'Supplier not found'; END IF;
+  IF NOT public.v11_has_permission(v_branch_id, 'supplier_bills', 'add') THEN
+    RAISE EXCEPTION 'Manager or owner access required';
+  END IF;
+  IF p_amount IS NULL OR p_amount <= 0 THEN
+    RAISE EXCEPTION 'Bill amount must be greater than zero';
+  END IF;
+
+  v_currency := upper(trim(COALESCE(p_currency, 'PKR')));
+  IF v_currency NOT IN ('PKR','SAR','USD') THEN
+    RAISE EXCEPTION 'Unsupported currency';
+  END IF;
+
+  INSERT INTO public.supplier_bills (
+    supplier_id, branch_id, bill_no, bill_type, bill_date,
+    total_amount, paid_amount, currency, status, notes, created_by
+  )
+  VALUES (
+    p_supplier_id, v_branch_id, NULLIF(trim(p_bill_no), ''), 'regular',
+    COALESCE(p_bill_date, CURRENT_DATE), p_amount, 0, v_currency,
+    'Pending', NULLIF(trim(p_notes), ''), auth.uid()
+  )
+  RETURNING id INTO v_bill_id;
+
+  RETURN jsonb_build_object('success', true, 'bill_id', v_bill_id, 'branch_id', v_branch_id);
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.create_v11_voucher(p_branch_id uuid, p_voucher_type text, p_voucher_date date, p_amount numeric, p_currency text, p_party_name text, p_narration text, p_debit_account text, p_credit_account text, p_payment_method text, p_reference text)
+ RETURNS vouchers
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'auth'
+AS $function$
+declare
+  v_row public.vouchers;
+  v_tx_id uuid;
+  v_tx_type text;
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required';
+  end if;
+  if not public.v11_has_permission(p_branch_id, 'vouchers', 'add') then
+    raise exception 'You do not have permission to create vouchers';
+  end if;
+  if p_voucher_type not in ('Payment Voucher','Receipt Voucher','Journal Voucher','Expense Voucher') then
+    raise exception 'Invalid voucher type';
+  end if;
+  if p_amount is null or p_amount <= 0 then raise exception 'Amount must be greater than zero'; end if;
+  if p_currency not in ('PKR','SAR','USD') then raise exception 'Invalid currency'; end if;
+  if nullif(trim(p_narration),'') is null then raise exception 'Narration is required'; end if;
+  if p_voucher_type = 'Journal Voucher' and (nullif(trim(p_debit_account),'') is null or nullif(trim(p_credit_account),'') is null or trim(p_debit_account)=trim(p_credit_account)) then
+    raise exception 'Journal voucher requires different debit and credit accounts';
+  end if;
+
+  if p_voucher_type in ('Payment Voucher','Expense Voucher') then v_tx_type := 'Expense';
+  elsif p_voucher_type = 'Receipt Voucher' then v_tx_type := 'Income';
+  end if;
+
+  if v_tx_type is not null then
+    insert into public.transactions(type,category,description,amount,transaction_date,currency,branch_id)
+    values (v_tx_type, p_voucher_type, coalesce(nullif(trim(p_party_name),'' ) || ' — ','') || trim(p_narration), p_amount, coalesce(p_voucher_date,current_date), p_currency, p_branch_id)
+    returning id into v_tx_id;
+  end if;
+
+  insert into public.vouchers(branch_id,voucher_no,voucher_type,voucher_date,amount,currency,party_name,narration,debit_account,credit_account,payment_method,reference,transaction_id,created_by)
+  values (p_branch_id,'PENDING',p_voucher_type,coalesce(p_voucher_date,current_date),p_amount,p_currency,nullif(trim(p_party_name),''),trim(p_narration),nullif(trim(p_debit_account),''),nullif(trim(p_credit_account),''),nullif(trim(p_payment_method),''),nullif(trim(p_reference),''),v_tx_id,auth.uid())
+  returning * into v_row;
+  return v_row;
+end;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.pay_supplier_bill(p_bill_id uuid, p_amount numeric, p_payment_date date, p_payment_method text, p_reference text, p_notes text, p_request_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+DECLARE
+  v_bill public.supplier_bills%ROWTYPE;
+  v_existing public.supplier_payments%ROWTYPE;
+  v_transaction_id uuid;
+  v_payment_id uuid;
+  v_balance numeric;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required';
+  END IF;
+  IF p_request_id IS NULL THEN RAISE EXCEPTION 'Payment request ID required'; END IF;
+  IF p_amount IS NULL OR p_amount <= 0 THEN
+    RAISE EXCEPTION 'Payment amount must be greater than zero';
+  END IF;
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_request_id::text, 0));
+  SELECT * INTO v_existing FROM public.supplier_payments
+  WHERE idempotency_key = p_request_id;
+
+  IF FOUND THEN
+    IF NOT public.v11_has_permission(v_existing.branch_id, 'supplier_payments', 'add') THEN
+      RAISE EXCEPTION 'Branch access denied';
+    END IF;
+    RETURN jsonb_build_object(
+      'payment_id', v_existing.id, 'transaction_id', v_existing.transaction_id, 'duplicate', true
+    );
+  END IF;
+
+  SELECT * INTO v_bill FROM public.supplier_bills WHERE id = p_bill_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Supplier bill not found'; END IF;
+  IF NOT public.v11_has_permission(v_bill.branch_id, 'supplier_payments', 'add') THEN
+    RAISE EXCEPTION 'Manager or owner access required';
+  END IF;
+  IF upper(coalesce(v_bill.currency, '')) NOT IN ('PKR','SAR','USD') THEN
+    RAISE EXCEPTION 'Unsupported bill currency';
+  END IF;
+
+  v_balance := v_bill.total_amount - v_bill.paid_amount;
+  IF p_amount > v_balance THEN RAISE EXCEPTION 'Payment exceeds outstanding balance'; END IF;
+
+  INSERT INTO public.transactions (
+    type, category, description, amount, transaction_date, currency, branch_id, transfer_id
+  )
+  VALUES (
+    'Expense', 'Supplier Payment',
+    'Payment for supplier bill ' || COALESCE(v_bill.bill_no, v_bill.id::text),
+    p_amount, COALESCE(p_payment_date, CURRENT_DATE), upper(v_bill.currency), v_bill.branch_id, NULL
+  )
+  RETURNING id INTO v_transaction_id;
+
+  INSERT INTO public.supplier_payments (
+    supplier_id, bill_id, amount, currency, payment_date, payment_method,
+    reference, notes, transaction_id, created_by, idempotency_key, branch_id
+  )
+  VALUES (
+    v_bill.supplier_id, v_bill.id, p_amount, upper(v_bill.currency),
+    COALESCE(p_payment_date, CURRENT_DATE), NULLIF(trim(p_payment_method), ''),
+    NULLIF(trim(p_reference), ''), NULLIF(trim(p_notes), ''),
+    v_transaction_id, auth.uid(), p_request_id, v_bill.branch_id
+  )
+  RETURNING id INTO v_payment_id;
+
+  UPDATE public.supplier_bills
+  SET paid_amount = paid_amount + p_amount,
+      status = CASE
+        WHEN paid_amount + p_amount >= total_amount THEN 'Paid'
+        WHEN paid_amount + p_amount > 0 THEN 'Partial'
+        ELSE 'Pending'
+      END
+  WHERE id = v_bill.id;
+
+  RETURN jsonb_build_object(
+    'payment_id', v_payment_id, 'transaction_id', v_transaction_id, 'duplicate', false
+  );
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.receive_customer_payment(p_invoice_id uuid, p_amount numeric, p_payment_date date, p_payment_method text, p_reference text, p_notes text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+DECLARE
+  v_invoice public.invoices%ROWTYPE;
+  v_transaction_id uuid;
+  v_payment_id uuid;
+  v_balance numeric;
+  v_new_paid numeric;
+BEGIN
+  IF p_amount IS NULL OR p_amount <= 0 THEN
+    RAISE EXCEPTION 'Payment amount must be greater than zero';
+  END IF;
+
+  SELECT *
+  INTO v_invoice
+  FROM public.invoices
+  WHERE id = p_invoice_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Invoice not found';
+  END IF;
+
+  IF NOT public.v11_has_permission(v_invoice.branch_id, 'customer_payments', 'add') THEN
+    RAISE EXCEPTION 'Manager or owner access required';
+  END IF;
+
+  v_balance :=
+    COALESCE(v_invoice.amount, 0) -
+    COALESCE(v_invoice.paid, 0);
+
+  IF p_amount > v_balance THEN
+    RAISE EXCEPTION 'Payment exceeds outstanding balance';
+  END IF;
+
+  v_new_paid := COALESCE(v_invoice.paid, 0) + p_amount;
+
+  INSERT INTO public.transactions (
+    type, category, description, amount,
+    customer_id, booking_id, transaction_date,
+    currency, branch_id
+  )
+  VALUES (
+    'Income',
+    'Customer Payment',
+    'Payment received for invoice ' || v_invoice.invoice_no,
+    p_amount,
+    v_invoice.customer_id,
+    v_invoice.booking_id,
+    COALESCE(p_payment_date, CURRENT_DATE),
+    COALESCE(v_invoice.currency, 'PKR'),
+    v_invoice.branch_id
+  )
+  RETURNING id INTO v_transaction_id;
+
+  UPDATE public.invoices
+  SET paid = v_new_paid,
+      status = CASE
+        WHEN v_new_paid >= COALESCE(v_invoice.amount, 0) THEN 'Paid'
+        WHEN v_new_paid > 0 THEN 'Partial'
+        ELSE 'Pending'
+      END
+  WHERE id = p_invoice_id;
+
+  INSERT INTO public.customer_payments (
+    customer_id, invoice_id, amount, currency,
+    payment_date, payment_method, reference,
+    notes, transaction_id, created_by, branch_id
+  )
+  VALUES (
+    v_invoice.customer_id,
+    p_invoice_id,
+    p_amount,
+    COALESCE(v_invoice.currency, 'PKR'),
+    COALESCE(p_payment_date, CURRENT_DATE),
+    NULLIF(trim(COALESCE(p_payment_method, '')), ''),
+    NULLIF(trim(COALESCE(p_reference, '')), ''),
+    NULLIF(trim(COALESCE(p_notes, '')), ''),
+    v_transaction_id,
+    auth.uid(),
+    v_invoice.branch_id
+  )
+  RETURNING id INTO v_payment_id;
+
+  RETURN jsonb_build_object(
+    'payment_id', v_payment_id,
+    'transaction_id', v_transaction_id
+  );
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.refund_customer_payment(p_payment_id uuid, p_amount numeric, p_refund_date date, p_payment_method text, p_reference text, p_notes text, p_request_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+declare
+  v_payment public.customer_payments%rowtype;
+  v_invoice public.invoices%rowtype;
+  v_refunded numeric(14,2);
+  v_transaction_id uuid;
+  v_refund_id uuid;
+  v_currency text;
+  v_existing_branch uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_request_id is null then raise exception 'Refund request ID required'; end if;
+  if p_amount is null or p_amount <= 0 then raise exception 'Refund amount must be greater than zero'; end if;
+  if p_amount <> round(p_amount,2) then raise exception 'Refund amount supports at most two decimal places'; end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(p_request_id::text, 0));
+  select id, branch_id into v_refund_id, v_existing_branch
+    from public.customer_refunds where idempotency_key = p_request_id;
+  if found then
+    if not public.v11_has_permission(v_existing_branch, 'customer_refunds', 'add') then raise exception 'Branch access denied'; end if;
+    return jsonb_build_object('refund_id',v_refund_id,'duplicate',true);
+  end if;
+
+  select * into v_payment from public.customer_payments
+    where id = p_payment_id for update;
+  if not found then raise exception 'Customer payment not found'; end if;
+  if not public.v11_has_permission(v_payment.branch_id, 'customer_refunds', 'add') then
+    raise exception 'Manager or owner access required';
+  end if;
+
+  select * into v_invoice from public.invoices
+    where id = v_payment.invoice_id for update;
+  if not found then raise exception 'Related invoice not found'; end if;
+
+  select coalesce(sum(amount),0) into v_refunded
+    from public.customer_refunds where payment_id = p_payment_id;
+  if p_amount > (v_payment.amount - v_refunded) then
+    raise exception 'Refund exceeds the unrefunded amount of this payment';
+  end if;
+  if p_amount > coalesce(v_invoice.paid,0) then
+    raise exception 'Refund exceeds the invoice paid balance';
+  end if;
+
+  v_currency := upper(coalesce(v_payment.currency,'PKR'));
+  if v_currency not in ('PKR','SAR','USD') then raise exception 'Unsupported currency'; end if;
+
+  insert into public.transactions(type,category,description,amount,customer_id,booking_id,transaction_date,currency,branch_id)
+  values ('Expense','Customer Refund','Refund for invoice '||coalesce(v_invoice.invoice_no,v_invoice.id::text),
+    p_amount,v_payment.customer_id,v_invoice.booking_id,coalesce(p_refund_date,current_date),v_currency,v_payment.branch_id)
+  returning id into v_transaction_id;
+
+  insert into public.customer_refunds(customer_id,invoice_id,payment_id,amount,currency,refund_date,
+    payment_method,reference,notes,transaction_id,idempotency_key,branch_id,created_by)
+  values (v_payment.customer_id,v_payment.invoice_id,v_payment.id,p_amount,v_currency,
+    coalesce(p_refund_date,current_date),nullif(trim(coalesce(p_payment_method,'')), ''),
+    nullif(trim(coalesce(p_reference,'')), ''),nullif(trim(coalesce(p_notes,'')), ''),
+    v_transaction_id,p_request_id,v_payment.branch_id,auth.uid())
+  returning id into v_refund_id;
+
+  update public.invoices
+    set paid = greatest(0,coalesce(paid,0)-p_amount),
+        status = case
+          when greatest(0,coalesce(paid,0)-p_amount) >= coalesce(amount,0) then 'Paid'
+          when greatest(0,coalesce(paid,0)-p_amount) > 0 then 'Partial'
+          else 'Pending'
+        end
+    where id = v_invoice.id;
+
+  return jsonb_build_object('refund_id',v_refund_id,'transaction_id',v_transaction_id,'duplicate',false);
+end;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.restore_customer_refund_record(p_record jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+declare
+  v_id uuid := nullif(p_record->>'id','')::uuid;
+  v_payment_id uuid := nullif(p_record->>'payment_id','')::uuid;
+  v_invoice_id uuid := nullif(p_record->>'invoice_id','')::uuid;
+  v_transaction_id uuid := nullif(p_record->>'transaction_id','')::uuid;
+  v_branch_id uuid := nullif(p_record->>'branch_id','')::uuid;
+  v_customer_id uuid := nullif(p_record->>'customer_id','')::uuid;
+  v_request_id uuid := nullif(p_record->>'idempotency_key','')::uuid;
+  v_amount numeric := nullif(p_record->>'amount','')::numeric;
+  v_currency text := upper(coalesce(p_record->>'currency','PKR'));
+  v_payment public.customer_payments%rowtype;
+  v_invoice public.invoices%rowtype;
+  v_tx public.transactions%rowtype;
+  v_existing_branch uuid;
+  v_refunded numeric;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if v_id is null or v_payment_id is null or v_invoice_id is null or
+     v_transaction_id is null or v_branch_id is null or
+     v_customer_id is null or v_request_id is null or
+     v_amount is null or v_amount <= 0 or v_amount <> round(v_amount,2) then
+    raise exception 'Backup refund record is incomplete';
+  end if;
+  if v_currency not in ('PKR','SAR','USD') then raise exception 'Unsupported currency'; end if;
+  if not public.v11_can_manage_branch(v_branch_id) then raise exception 'Manager or owner access required'; end if;
+
+  select branch_id into v_existing_branch from public.customer_refunds
+    where id = v_id or idempotency_key = v_request_id limit 1;
+  if found then
+    if v_existing_branch <> v_branch_id then raise exception 'Refund ID belongs to another branch'; end if;
+    return jsonb_build_object('restored',false,'duplicate',true);
+  end if;
+
+  select * into v_payment from public.customer_payments where id=v_payment_id;
+  if not found or v_payment.invoice_id<>v_invoice_id or
+     v_payment.customer_id<>v_customer_id or v_payment.branch_id<>v_branch_id or
+     upper(coalesce(v_payment.currency,'PKR'))<>v_currency then
+    raise exception 'Refund does not match its original payment';
+  end if;
+  select * into v_invoice from public.invoices where id=v_invoice_id;
+  if not found or v_invoice.branch_id<>v_branch_id or v_invoice.customer_id<>v_customer_id then
+    raise exception 'Refund does not match its invoice';
+  end if;
+  select * into v_tx from public.transactions where id=v_transaction_id;
+  if not found or v_tx.branch_id<>v_branch_id or lower(v_tx.type)<>'expense' or
+     v_tx.category<>'Customer Refund' or v_tx.amount<>v_amount or
+     upper(coalesce(v_tx.currency,'PKR'))<>v_currency then
+    raise exception 'Refund transaction does not match the backup record';
+  end if;
+
+  select coalesce(sum(amount),0) into v_refunded
+    from public.customer_refunds where payment_id=v_payment_id;
+  if v_refunded+v_amount>v_payment.amount then
+    raise exception 'Restored refunds exceed the original payment';
+  end if;
+
+  insert into public.customer_refunds(
+    id,customer_id,invoice_id,payment_id,amount,currency,refund_date,
+    payment_method,reference,notes,transaction_id,idempotency_key,branch_id,created_by,created_at
+  ) values (
+    v_id,v_customer_id,v_invoice_id,v_payment_id,v_amount,v_currency,
+    coalesce(nullif(p_record->>'refund_date','')::date,current_date),
+    nullif(p_record->>'payment_method',''),nullif(p_record->>'reference',''),
+    nullif(p_record->>'notes',''),v_transaction_id,v_request_id,v_branch_id,
+    nullif(p_record->>'created_by','')::uuid,
+    coalesce(nullif(p_record->>'created_at','')::timestamptz,now())
+  );
+  return jsonb_build_object('restored',true,'duplicate',false);
+end;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.restore_v11_voucher_record(p_record jsonb)
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'auth'
+AS $function$
+declare
+  v_id uuid;
+  v_branch uuid;
+  v_type text;
+  v_amount numeric;
+  v_currency text;
+  v_tx_id uuid;
+  v_tx_type text;
+  v_tx_amount numeric;
+  v_tx_currency text;
+  v_tx_branch uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if jsonb_typeof(p_record) <> 'object' then raise exception 'Invalid voucher backup record'; end if;
+  v_id := (p_record->>'id')::uuid;
+  v_branch := (p_record->>'branch_id')::uuid;
+  v_type := p_record->>'voucher_type';
+  v_amount := (p_record->>'amount')::numeric;
+  v_currency := p_record->>'currency';
+  v_tx_id := nullif(p_record->>'transaction_id','')::uuid;
+  if v_id is null or v_branch is null or not public.v11_has_permission(v_branch,'vouchers','add') then
+    raise exception 'Voucher restore permission denied';
+  end if;
+  if v_type not in ('Payment Voucher','Receipt Voucher','Journal Voucher','Expense Voucher') or v_amount is null or v_amount<=0 or v_currency not in ('PKR','SAR','USD') then
+    raise exception 'Invalid voucher backup data';
+  end if;
+  if nullif(trim(p_record->>'voucher_no'),'') is null or nullif(trim(p_record->>'narration'),'') is null then
+    raise exception 'Voucher number and narration are required';
+  end if;
+  if v_type='Journal Voucher' then
+    if v_tx_id is not null or nullif(trim(p_record->>'debit_account'),'') is null or nullif(trim(p_record->>'credit_account'),'') is null or trim(p_record->>'debit_account')=trim(p_record->>'credit_account') then
+      raise exception 'Invalid journal voucher backup record';
+    end if;
+  else
+    if v_tx_id is null then raise exception 'Accounting transaction is missing from voucher backup'; end if;
+    select type,amount,currency,branch_id into v_tx_type,v_tx_amount,v_tx_currency,v_tx_branch
+      from public.transactions where id=v_tx_id;
+    if not found or v_tx_branch<>v_branch or v_tx_amount<>v_amount or v_tx_currency<>v_currency then
+      raise exception 'Linked accounting transaction does not match voucher';
+    end if;
+    if (v_type='Receipt Voucher' and v_tx_type<>'Income') or (v_type in ('Payment Voucher','Expense Voucher') and v_tx_type<>'Expense') then
+      raise exception 'Linked accounting transaction type does not match voucher';
+    end if;
+  end if;
+
+  perform set_config('app.voucher_restore','on',true);
+  insert into public.vouchers(id,branch_id,voucher_no,voucher_type,voucher_date,amount,currency,party_name,narration,debit_account,credit_account,payment_method,reference,transaction_id,created_by,created_at)
+  values(v_id,v_branch,p_record->>'voucher_no',v_type,(p_record->>'voucher_date')::date,v_amount,v_currency,nullif(p_record->>'party_name',''),p_record->>'narration',nullif(p_record->>'debit_account',''),nullif(p_record->>'credit_account',''),nullif(p_record->>'payment_method',''),nullif(p_record->>'reference',''),v_tx_id,auth.uid(),coalesce((p_record->>'created_at')::timestamptz,now()))
+  on conflict(id) do update set
+    voucher_no=excluded.voucher_no,voucher_type=excluded.voucher_type,voucher_date=excluded.voucher_date,
+    amount=excluded.amount,currency=excluded.currency,party_name=excluded.party_name,narration=excluded.narration,
+    debit_account=excluded.debit_account,credit_account=excluded.credit_account,payment_method=excluded.payment_method,
+    reference=excluded.reference,transaction_id=excluded.transaction_id;
+  return v_id;
+end;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.v11_enforce_branch_id()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+DECLARE
+  v_branch_id uuid;
+  v_count integer;
+BEGIN
+  IF TG_OP = 'UPDATE' AND NEW.branch_id IS DISTINCT FROM OLD.branch_id THEN
+    RAISE EXCEPTION 'Changing record branch is not allowed';
+  END IF;
+
+  IF public.is_owner() THEN
+    IF NEW.branch_id IS NULL THEN
+      SELECT b.id INTO v_branch_id
+      FROM public.branches b
+      WHERE b.is_main = true AND b.is_active = true
+      ORDER BY b.created_at
+      LIMIT 1;
+      IF v_branch_id IS NULL THEN
+        RAISE EXCEPTION 'No active main branch is configured';
+      END IF;
+      NEW.branch_id := v_branch_id;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF NEW.branch_id IS NULL THEN
+    SELECT COUNT(*) INTO v_count
+    FROM public.branch_memberships bm
+    WHERE bm.user_id = auth.uid() AND bm.is_active = true;
+
+    IF v_count = 1 THEN
+      SELECT bm.branch_id INTO v_branch_id
+      FROM public.branch_memberships bm
+      WHERE bm.user_id = auth.uid() AND bm.is_active = true
+      LIMIT 1;
+    END IF;
+
+    IF v_count <> 1 THEN
+      RAISE EXCEPTION 'Select an active branch membership';
+    END IF;
+    NEW.branch_id := v_branch_id;
+  END IF;
+
+  IF NOT public.has_branch_access(NEW.branch_id) THEN
+    RAISE EXCEPTION 'You do not have access to this branch';
+  END IF;
+  RETURN NEW;
+END;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.v11_request_branch_transfer(p_from_branch_id uuid, p_to_branch_id uuid, p_amount numeric, p_currency text, p_transfer_date date, p_notes text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+declare v_id uuid; v_currency text;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_from_branch_id is null or p_to_branch_id is null or p_from_branch_id=p_to_branch_id then
+    raise exception 'Invalid transfer branches';
+  end if;
+  if not public.v11_can_manage_branch(p_from_branch_id) then
+    raise exception 'Source branch manager or owner required';
+  end if;
+  if not exists(select 1 from public.branches where id=p_to_branch_id and is_active=true) then
+    raise exception 'Destination branch is not active';
+  end if;
+  if p_amount is null or p_amount<=0 then raise exception 'Transfer amount must be greater than zero'; end if;
+  v_currency:=upper(trim(coalesce(p_currency,'PKR')));
+  if v_currency not in ('PKR','SAR','USD') then raise exception 'Unsupported currency'; end if;
+  insert into public.branch_transfers(from_branch_id,to_branch_id,amount,currency,transfer_date,status,notes,requested_by)
+  values(p_from_branch_id,p_to_branch_id,p_amount,v_currency,coalesce(p_transfer_date,current_date),
+    'pending',nullif(trim(p_notes),''),auth.uid())
+  returning id into v_id;
+  return jsonb_build_object('success',true,'transfer_id',v_id,'status','pending');
+end;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.receive_customer_payment(p_invoice_id uuid, p_amount numeric, p_payment_date date, p_payment_method text, p_reference text, p_notes text, p_request_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public'
+AS $function$
+declare
+  v_invoice public.invoices%rowtype;
+  v_existing public.customer_payments%rowtype;
+  v_transaction_id uuid;
+  v_payment_id uuid;
+  v_balance numeric;
+  v_new_paid numeric;
+begin
+  if auth.uid() is null then raise exception 'Authentication required'; end if;
+  if p_request_id is null then raise exception 'Payment request ID required'; end if;
+  if p_amount is null or p_amount <= 0 then raise exception 'Payment amount must be greater than zero'; end if;
+  if p_amount <> round(p_amount,2) then raise exception 'Payment amount supports at most two decimal places'; end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(p_request_id::text, 0));
+  select * into v_existing from public.customer_payments
+    where idempotency_key = p_request_id;
+  if found then
+    if not public.v11_has_permission(v_existing.branch_id, 'customer_payments', 'add') then raise exception 'Branch access denied'; end if;
+    return jsonb_build_object('payment_id',v_existing.id,'transaction_id',v_existing.transaction_id,'duplicate',true);
+  end if;
+
+  select * into v_invoice from public.invoices where id=p_invoice_id for update;
+  if not found then raise exception 'Invoice not found'; end if;
+  if not public.v11_has_permission(v_invoice.branch_id, 'customer_payments', 'add') then raise exception 'Customer payment permission required'; end if;
+
+  v_balance := coalesce(v_invoice.amount,0)-coalesce(v_invoice.paid,0);
+  if p_amount > v_balance then raise exception 'Payment exceeds outstanding balance'; end if;
+  v_new_paid := coalesce(v_invoice.paid,0)+p_amount;
+
+  insert into public.transactions(type,category,description,amount,customer_id,booking_id,transaction_date,currency,branch_id)
+  values ('Income','Customer Payment','Payment received for invoice '||v_invoice.invoice_no,
+    p_amount,v_invoice.customer_id,v_invoice.booking_id,coalesce(p_payment_date,current_date),
+    coalesce(v_invoice.currency,'PKR'),v_invoice.branch_id)
+  returning id into v_transaction_id;
+
+  update public.invoices
+    set paid=v_new_paid,
+        status=case when v_new_paid>=coalesce(v_invoice.amount,0) then 'Paid'
+                    when v_new_paid>0 then 'Partial' else 'Pending' end
+    where id=p_invoice_id;
+
+  insert into public.customer_payments(customer_id,invoice_id,amount,currency,payment_date,
+    payment_method,reference,notes,transaction_id,created_by,branch_id,idempotency_key)
+  values (v_invoice.customer_id,p_invoice_id,p_amount,coalesce(v_invoice.currency,'PKR'),
+    coalesce(p_payment_date,current_date),nullif(trim(coalesce(p_payment_method,'')),''),
+    nullif(trim(coalesce(p_reference,'')),''),nullif(trim(coalesce(p_notes,'')),''),
+    v_transaction_id,auth.uid(),v_invoice.branch_id,p_request_id)
+  returning id into v_payment_id;
+
+  return jsonb_build_object('payment_id',v_payment_id,'transaction_id',v_transaction_id,'duplicate',false);
+end;
 $function$
 ;
 
