@@ -235,11 +235,11 @@ async function runInterruptedRestoreRecovery() {
   await vm.runInNewContext('restoreBackup()', sandbox, { timeout: 5000 });
   assert.equal(history.at(-1).status, 'partial', 'interrupted restore must be recorded as partial');
   assert.match(messages.at(-1), /stopped at the first error/, 'interrupted restore must report its stop');
-  assert.deepEqual(Object.keys(store).sort(), ['currency_exchange_rates', 'customers', 'suppliers'].sort(),
+  assert.deepEqual(Object.keys(store).sort(), ['branch_transfers', 'currency_exchange_rates', 'customers', 'suppliers'].sort(),
     'only completed tables before the injected failure should have been written');
 
   const firstPassRows = Object.values(store).reduce((sum, rows) => sum + rows.length, 0);
-  assert.equal(firstPassRows, 3, 'partial restore must retain the successful writes for safe retry');
+  assert.equal(firstPassRows, 4, 'partial restore must retain successful branch-transfer and table writes for safe retry');
 
   failTable = null;
   await vm.runInNewContext('restoreBackup()', sandbox, { timeout: 5000 });
