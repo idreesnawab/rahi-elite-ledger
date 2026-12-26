@@ -6,6 +6,7 @@ on:
       - v11-development
     paths:
       - 'supabase/tests/backup_json_postgres.js'
+      - 'supabase/tests/fixtures/v11_live_schema_snapshot.sql'
       - '.github/workflows/backup-json-postgres.yml'
   workflow_dispatch:
 
