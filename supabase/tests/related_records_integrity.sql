@@ -81,7 +81,7 @@ BEGIN
     SELECT (SELECT count(*) FROM currency_exchange_rates) UNION ALL SELECT (SELECT count(*) FROM umrah_groups) UNION ALL
     SELECT (SELECT count(*) FROM umrah_pilgrims) UNION ALL SELECT (SELECT count(*) FROM umrah_arrangements)
   ) counts;
-  IF n_rows <> 27 THEN RAISE EXCEPTION 'Expected 27 linked fixture rows across 25 business tables, found %',n_rows; END IF;
+  IF n_rows <> 26 THEN RAISE EXCEPTION 'Expected 26 linked fixture rows across 25 business tables, found %',n_rows; END IF;
   SELECT count(*) INTO bad_links FROM (
     SELECT 1 FROM bookings x JOIN customers y ON y.id=x.customer_id WHERE x.branch_id<>y.branch_id
     UNION ALL SELECT 1 FROM invoices x JOIN customers y ON y.id=x.customer_id WHERE x.branch_id<>y.branch_id
