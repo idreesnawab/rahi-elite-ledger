@@ -158,7 +158,34 @@ jobs:
       - name: Final public schema security gate
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/security_final_audit.sql
 
-      - name: Restore and read back the user's actual JSON backup in isolated PostgreSQL
+
+  backup-restore:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: rahi_restore_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d rahi_restore_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/rahi_restore_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Build isolated database from catalog-derived V11 schema snapshot
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/fixtures/v11_live_schema_snapshot.sql
+      - name: Restore the actual private JSON backup into typed relational tables and verify every row
         env:
           RAHI_BACKUP_JSON: ${{ secrets.RAHI_BACKUP_JSON }}
         run: node supabase/tests/backup_json_postgres.js
