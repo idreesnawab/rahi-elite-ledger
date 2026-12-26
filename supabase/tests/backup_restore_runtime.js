@@ -180,7 +180,91 @@ async function runRestoreThenBackupComparison() {
     rpcCalls };
 }
 
+
+async function runInterruptedRestoreRecovery() {
+  const payload = makePayload('owner');
+  const store = {};
+  const calls = [];
+  const messages = [];
+  const history = [];
+  let failTable = 'bookings';
+  const sandbox = {
+    restorePayload: payload,
+    v11Role: 'owner',
+    activeBranchId: 'branch-A',
+    v11User: { id: 'recovery-test-owner' },
+    confirm: () => true,
+    $: () => ({ disabled: false }),
+    message: value => messages.push(value),
+    refreshAll: async () => {},
+    recordBackupHistory: async entry => { history.push(entry); return { error: null }; },
+    loadBackupHistory: async () => {},
+    v11ClientCan: () => true,
+    db: {
+      from(table) {
+        return {
+          async upsert(rows) {
+            calls.push({ kind: 'upsert', table });
+            if (failTable === table) return { error: { message: 'simulated interruption' } };
+            store[table] = [...(store[table] || [])];
+            for (const row of rows) {
+              const index = store[table].findIndex(existing => existing.id === row.id);
+              if (index < 0) store[table].push({ ...row });
+              else store[table][index] = { ...row };
+            }
+            return { error: null };
+          }
+        };
+      },
+      async rpc(name, args) {
+        const table = name === 'restore_v11_branch_transfer_record' ? 'branch_transfers'
+          : name === 'restore_v11_voucher_record' ? 'vouchers' : 'customer_refunds';
+        calls.push({ kind: 'rpc', table });
+        if (failTable === table) return { error: { message: 'simulated interruption' } };
+        const row = args.p_record;
+        store[table] = [...(store[table] || [])];
+        const index = store[table].findIndex(existing => existing.id === row.id);
+        if (index < 0) store[table].push({ ...row });
+        else store[table][index] = { ...row };
+        return { error: null };
+      }
+    }
+  };
+  vm.runInNewContext(restoreSource, sandbox, { timeout: 1000 });
+
+  await vm.runInNewContext('restoreBackup()', sandbox, { timeout: 5000 });
+  assert.equal(history.at(-1).status, 'partial', 'interrupted restore must be recorded as partial');
+  assert.match(messages.at(-1), /stopped at the first error/, 'interrupted restore must report its stop');
+  assert.deepEqual(Object.keys(store).sort(), ['currency_exchange_rates', 'customers', 'suppliers'].sort(),
+    'only completed tables before the injected failure should have been written');
+
+  const firstPassRows = Object.values(store).reduce((sum, rows) => sum + rows.length, 0);
+  assert.equal(firstPassRows, 3, 'partial restore must retain the successful writes for safe retry');
+
+  failTable = null;
+  await vm.runInNewContext('restoreBackup()', sandbox, { timeout: 5000 });
+  assert.equal(history.at(-1).status, 'completed', 'retry must be recorded as completed');
+  assert.match(messages.at(-1), /Safe restore completed/, 'retry must complete successfully');
+
+  const expectedTables = Object.keys(payload.tables).filter(table => payload.tables[table].length > 0).sort();
+  assert.deepEqual(Object.keys(store).filter(table => store[table].length).sort(), expectedTables,
+    'retry must recover every non-empty backup table');
+  for (const table of expectedTables) {
+    assert.deepEqual(JSON.parse(JSON.stringify(store[table])), JSON.parse(JSON.stringify(payload.tables[table])),
+      'recovery must produce exact records without duplicates in ' + table);
+    assert.equal(new Set(store[table].map(row => row.id)).size, store[table].length,
+      'recovery must not duplicate record IDs in ' + table);
+  }
+  assert.equal(history.length, 2, 'partial attempt and successful recovery must both be recorded');
+  return { firstPassRows, recoveredTables: expectedTables.length,
+    recoveredRows: expectedTables.reduce((sum, table) => sum + store[table].length, 0) };
+}
+
 (async () => {
+  const recovery = await runInterruptedRestoreRecovery();
+  assert.equal(recovery.recoveredTables, 19);
+  assert.equal(recovery.recoveredRows, 19);
+  console.log('Interrupted restore recovery passed: '+recovery.firstPassRows+' partial writes safely retried; '+recovery.recoveredRows+' records recovered across '+recovery.recoveredTables+' tables without duplicate IDs.');
   const roundtrip = await runRestoreThenBackupComparison();
   assert.equal(roundtrip.tableCount, 19);
   assert.equal(roundtrip.recordCount, 19);
