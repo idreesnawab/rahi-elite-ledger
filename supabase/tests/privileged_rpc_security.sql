@@ -44,6 +44,7 @@ BEGIN
       AND p.prosrc NOT ILIKE '%v11_has_permission%'
       AND p.prosrc NOT ILIKE '%is_owner()%'
       AND p.prosrc NOT ILIKE '%v11_is_manager_for_branch%'
+      AND p.prosrc NOT ILIKE '%v11_can_manage_branch%'
   ) THEN
     RAISE EXCEPTION 'An authenticated SECURITY DEFINER RPC has no visible caller identity/permission guard';
   END IF;
