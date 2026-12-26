@@ -570,7 +570,8 @@ alter table public.vouchers add constraint vouchers_transaction_id_fkey FOREIGN 
 -- Full V11 public application schema objects captured read-only from live Supabase catalog on 2026-12-27.
 -- No production rows, credentials, or auth user records are included.
 CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN;
-CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub', true),'')::uuid $$;
+CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $ SELECT nullif(current_setting('request.jwt.claim.sub', true),'')::uuid $;
+CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $ SELECT coalesce(nullif(current_setting('request.jwt.claims', true),''),'{}')::jsonb $;
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE OR REPLACE FUNCTION public.is_owner()
  RETURNS boolean
