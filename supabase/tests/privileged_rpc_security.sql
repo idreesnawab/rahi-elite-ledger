@@ -32,6 +32,22 @@ BEGIN
     RAISE EXCEPTION 'A public SECURITY DEFINER function has no fixed search_path';
   END IF;
 
+
+  -- Every authenticated-callable SECURITY DEFINER function must bind its
+  -- behavior to the current user or delegate to an identity-checking helper.
+  IF EXISTS (
+    SELECT 1 FROM pg_proc p
+    JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE n.nspname='public' AND p.prosecdef
+      AND has_function_privilege('authenticated',p.oid,'EXECUTE')
+      AND p.prosrc NOT ILIKE '%auth.uid()%'
+      AND p.prosrc NOT ILIKE '%v11_has_permission%'
+      AND p.prosrc NOT ILIKE '%is_owner()%'
+      AND p.prosrc NOT ILIKE '%v11_is_manager_for_branch%'
+  ) THEN
+    RAISE EXCEPTION 'An authenticated SECURITY DEFINER RPC has no visible caller identity/permission guard';
+  END IF;
+
   -- No exposed SECURITY DEFINER function may be executable by anon or PUBLIC.
   IF EXISTS (
     SELECT 1 FROM pg_proc p
