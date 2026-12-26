@@ -33,7 +33,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Verify actual uploaded JSON backup in disposable PostgreSQL
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Build disposable database from catalog-derived V11 schema snapshot
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/fixtures/v11_live_schema_snapshot.sql
+      - name: Restore actual uploaded JSON backup into typed relational tables and verify every row
         run: node supabase/tests/backup_json_postgres.js
       - name: Explain missing private backup secret
         if: env.RAHI_BACKUP_JSON == ''
