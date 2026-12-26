@@ -38,6 +38,11 @@ begin
   if not exists(select 1 from public.branch_transfers where id=v_id and amount=1250 and status='pending') then
     raise exception 'branch transfer restore did not insert the record';
   end if;
+  v_record := jsonb_set(v_record,'{amount}','1500'::jsonb);
+  perform public.restore_v11_branch_transfer_record(v_record,'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa');
+  if not exists(select 1 from public.branch_transfers where id=v_id and amount=1500) then
+    raise exception 'branch transfer restore did not safely update a matching record ID';
+  end if;
   begin
     perform public.restore_v11_branch_transfer_record(v_record,'cccccccc-cccc-4ccc-8ccc-cccccccccccc');
     raise exception 'wrong-branch transfer restore was accepted';
