@@ -38,7 +38,7 @@ BEGIN
       AND (a.grantee=(SELECT oid FROM pg_roles WHERE rolname='anon')
         OR (d.defaclobjtype='f' AND a.grantee=0))
   ) THEN
-    RAISE EXCEPTION 'Unsafe anon/PUBLIC default privileges remain in public schema';
+    RAISE EXCEPTION 'Unsafe default ACL rows remain: %', (SELECT jsonb_agg(jsonb_build_object('owner',r.rolname,'schema',coalesce(n.nspname,'<global>'),'object_type',d.defaclobjtype,'grantee',coalesce(g.rolname,'PUBLIC'),'privilege',a.privilege_type)) FROM pg_default_acl d JOIN pg_roles r ON r.oid=d.defaclrole LEFT JOIN pg_namespace n ON n.oid=d.defaclnamespace CROSS JOIN LATERAL aclexplode(d.defaclacl) a LEFT JOIN pg_roles g ON g.oid=a.grantee WHERE d.defaclnamespace IN (0,'public'::regnamespace) AND d.defaclobjtype IN ('r','S','f') AND (a.grantee=(SELECT oid FROM pg_roles WHERE rolname='anon') OR (d.defaclobjtype='f' AND a.grantee=0)));
   END IF;
 END;
 $test$;
