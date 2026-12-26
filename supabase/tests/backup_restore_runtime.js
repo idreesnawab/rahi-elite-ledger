@@ -27,6 +27,7 @@ function extractFunction(source, signature) {
 }
 
 const restoreSource = extractFunction(html, 'async function restoreBackup()');
+const downloadSource = extractFunction(html, 'async function downloadBackup()');
 
 function makePayload(role = 'owner') {
   const names = role === 'staff'
@@ -78,7 +79,112 @@ async function runRestore({ role = 'owner', failAt = null, denyModule = null, pa
   return { calls, messages, history, refreshed };
 }
 
+
+async function runRestoreThenBackupComparison() {
+  const original = makePayload('owner');
+  original.app = 'RAHI ELITE LEDGER';
+  original.version = 11;
+  original.schema_version = 2;
+  original.backup_type = 'branch-data-v11';
+  original.created_at = '2026-12-26T00:00:00.000Z';
+  original.record_counts = Object.fromEntries(Object.entries(original.tables).map(([name, rows]) => [name, rows.length]));
+  const store = {};
+  const rpcCalls = [];
+  const messages = [];
+  let downloaded = null;
+  const queryResult = (table) => ({
+    select() { return this; },
+    eq() { return this; },
+    or() { return this; },
+    then(resolve, reject) { return Promise.resolve({ data: store[table] || [], error: null }).then(resolve, reject); }
+  });
+  const sandbox = {
+    restorePayload: original,
+    v11Role: 'owner',
+    activeBranchId: 'branch-A',
+    v11User: { id: 'test-owner' },
+    v11Branches: [{ id: 'branch-A', branch_name: 'CI branch' }],
+    confirm: () => true,
+    message: value => messages.push(value),
+    refreshAll: async () => {},
+    recordBackupHistory: async () => ({ error: null }),
+    loadBackupHistory: async () => {},
+    v11ClientCan: () => true,
+    backupSha256: async value => require('node:crypto').createHash('sha256').update(value).digest('hex'),
+    window: { crypto: require('node:crypto').webcrypto },
+    TextEncoder,
+    Blob: class CapturedBlob {
+      constructor(parts, options) { this.content = parts.join(''); this.type = options?.type; this.size = Buffer.byteLength(this.content); downloaded = this; }
+      async text() { return this.content; }
+    },
+    URL: { createObjectURL: blob => { downloaded = blob; return 'blob:test'; }, revokeObjectURL: () => {} },
+    setTimeout: () => 0,
+    document: {
+      createElement: () => ({ click() {}, remove() {}, href: '', download: '' }),
+      body: { appendChild() {} }
+    },
+    $: id => ({ disabled: false, textContent: '' }),
+    db: {
+      from(table) {
+        return {
+          upsert(rows) {
+            store[table] = [...(store[table] || [])];
+            for (const row of rows) {
+              const index = store[table].findIndex(existing => existing.id === row.id);
+              if (index < 0) store[table].push({ ...row }); else store[table][index] = { ...row };
+            }
+            return Promise.resolve({ error: null });
+          },
+          insert() { return Promise.resolve({ error: null }); },
+          ...queryResult(table)
+        };
+      },
+      async rpc(name, args) {
+        rpcCalls.push(name);
+        const table = name === 'restore_v11_branch_transfer_record' ? 'branch_transfers'
+          : name === 'restore_v11_voucher_record' ? 'vouchers' : 'customer_refunds';
+        const row = args.p_record || args.p_record;
+        store[table] = [...(store[table] || [])];
+        const index = store[table].findIndex(existing => existing.id === row.id);
+        if (index < 0) store[table].push({ ...row }); else store[table][index] = { ...row };
+        return { error: null };
+      }
+    }
+  };
+  vm.runInNewContext(restoreSource, sandbox, { timeout: 1000 });
+  vm.runInNewContext(downloadSource, sandbox, { timeout: 1000 });
+  await vm.runInNewContext('restoreBackup()', sandbox, { timeout: 5000 });
+  assert.match(messages.at(-1), /Safe restore completed/);
+  await vm.runInNewContext('downloadBackup()', sandbox, { timeout: 5000 });
+  assert.ok(downloaded, 'a fresh backup JSON must be generated after restore');
+  const exported = JSON.parse(await downloaded.text());
+  assert.equal(exported.app, original.app);
+  assert.equal(exported.version, original.version);
+  assert.equal(exported.schema_version, original.schema_version);
+  assert.equal(exported.backup_type, original.backup_type);
+  assert.equal(exported.branch_id, original.branch_id);
+  assert.deepEqual(Object.keys(exported.tables).sort(), Object.keys(original.tables).sort());
+  for (const table of Object.keys(original.tables)) {
+    assert.deepEqual(JSON.parse(JSON.stringify(exported.tables[table])), JSON.parse(JSON.stringify(original.tables[table])),
+      'restored and re-exported records must match for table ' + table);
+    assert.equal(exported.record_counts[table], original.tables[table].length,
+      'record count must match for table ' + table);
+  }
+  const checksumInput = { ...exported };
+  delete checksumInput.integrity;
+  const checksum = require('node:crypto').createHash('sha256')
+    .update(JSON.stringify(checksumInput)).digest('hex');
+  assert.equal(exported.integrity.checksum_sha256, checksum, 're-exported backup checksum must validate');
+  return { tableCount: Object.keys(exported.tables).length,
+    recordCount: Object.values(exported.record_counts).reduce((sum, count) => sum + count, 0),
+    rpcCalls };
+}
+
 (async () => {
+  const roundtrip = await runRestoreThenBackupComparison();
+  assert.equal(roundtrip.tableCount, 19);
+  assert.equal(roundtrip.recordCount, 19);
+  console.log('Restore → fresh backup → table-by-table comparison passed for '+roundtrip.recordCount+' fixture records across '+roundtrip.tableCount+' tables.');
   const complete = await runRestore();
   const expectedUpserts = ['currency_exchange_rates','customers','suppliers','bookings','umrah_groups','invoices',
     'umrah_cases','umrah_pilgrims','umrah_arrangements','tickets','visas','cashbook_transfers',
