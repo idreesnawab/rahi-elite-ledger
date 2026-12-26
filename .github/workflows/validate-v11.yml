@@ -156,3 +156,8 @@ jobs:
 
       - name: Final public schema security gate
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/security_final_audit.sql
+
+      - name: Restore and read back the user's actual JSON backup in isolated PostgreSQL
+        env:
+          RAHI_BACKUP_JSON: ${{ secrets.RAHI_BACKUP_JSON }}
+        run: node supabase/tests/backup_json_postgres.js
