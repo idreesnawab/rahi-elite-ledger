@@ -1,0 +1,121 @@
+const fs = require('node:fs');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+
+const html = fs.readFileSync('index.html', 'utf8');
+
+function extractFunction(source, signature) {
+  const start = source.indexOf(signature);
+  assert.notEqual(start, -1, 'Application function not found: ' + signature);
+  const open = source.indexOf('{', start);
+  let depth = 0;
+  let quote = null;
+  let escaped = false;
+  for (let i = open; i < source.length; i++) {
+    const ch = source[i];
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '\`') { quote = ch; continue; }
+    if (ch === '{') depth++;
+    if (ch === '}' && --depth === 0) return source.slice(start, i + 1);
+  }
+  throw new Error('Unclosed function body: ' + signature);
+}
+
+const restoreSource = extractFunction(html, 'async function restoreBackup()');
+
+function makePayload(role = 'owner') {
+  const names = role === 'staff'
+    ? ['customers', 'bookings', 'umrah_groups', 'umrah_cases', 'umrah_pilgrims', 'umrah_arrangements', 'tickets', 'visas']
+    : ['currency_exchange_rates', 'customers', 'suppliers', 'bookings', 'umrah_groups', 'invoices',
+       'umrah_cases', 'umrah_pilgrims', 'umrah_arrangements', 'tickets', 'visas', 'cashbook_transfers',
+       'transactions', 'customer_payments', 'supplier_bills', 'supplier_payments',
+       'vouchers', 'customer_refunds', 'branch_transfers'];
+  const tables = Object.fromEntries(names.map(name => [name, [{ id: 'fixture-' + name }]]));
+  return { branch_id: 'branch-A', branch_name: 'CI branch', tables, integrity: { checksum_sha256: 'fixture-checksum' } };
+}
+
+async function runRestore({ role = 'owner', failAt = null, denyModule = null, payload = makePayload(role) } = {}) {
+  const calls = [];
+  const messages = [];
+  const history = [];
+  let refreshed = 0;
+  const sandbox = {
+    restorePayload: payload,
+    v11Role: role,
+    activeBranchId: 'branch-A',
+    v11User: { id: 'test-owner' },
+    confirm: () => true,
+    $: () => ({ disabled: false }),
+    message: value => messages.push(value),
+    refreshAll: async () => { refreshed++; },
+    recordBackupHistory: async entry => { history.push(entry); return { error: null }; },
+    loadBackupHistory: async () => {},
+    v11ClientCan: (module, action) => !(denyModule === module && (action === 'add' || action === 'edit')),
+    db: {
+      from(table) {
+        return {
+          async upsert(rows, options) {
+            calls.push({ kind: 'upsert', table, rows, options });
+            return { error: failAt === table ? { message: 'injected failure' } : null };
+          }
+        };
+      },
+      async rpc(name, args) {
+        calls.push({ kind: 'rpc', name, args });
+        const table = name === 'restore_v11_branch_transfer_record' ? 'branch_transfers'
+          : name === 'restore_v11_voucher_record' ? 'vouchers' : 'customer_refunds';
+        return { error: failAt === table ? { message: 'injected failure' } : null };
+      }
+    }
+  };
+  vm.runInNewContext(restoreSource, sandbox, { timeout: 1000 });
+  await vm.runInNewContext('restoreBackup()', sandbox, { timeout: 5000 });
+  return { calls, messages, history, refreshed };
+}
+
+(async () => {
+  const complete = await runRestore();
+  const expectedUpserts = ['currency_exchange_rates','customers','suppliers','bookings','umrah_groups','invoices',
+    'umrah_cases','umrah_pilgrims','umrah_arrangements','tickets','visas','cashbook_transfers',
+    'transactions','customer_payments','supplier_bills','supplier_payments'];
+  assert.deepEqual(complete.calls.filter(x => x.kind === 'upsert').map(x => x.table), expectedUpserts);
+  assert.deepEqual(complete.calls.filter(x => x.kind === 'rpc').map(x => x.name), [
+    'restore_v11_branch_transfer_record','restore_v11_voucher_record','restore_customer_refund_record'
+  ]);
+  assert.equal(complete.history[0].status, 'completed');
+  assert.match(complete.messages.at(-1), /Safe restore completed/);
+  assert.equal(complete.refreshed, 1);
+  assert.equal(complete.calls.some(x => x.kind === 'delete'), false);
+
+  const tableFailure = await runRestore({ failAt: 'suppliers' });
+  assert.deepEqual(tableFailure.calls.filter(x => x.kind === 'upsert').map(x => x.table),
+    ['currency_exchange_rates','customers','suppliers']);
+  assert.equal(tableFailure.calls.some(x => x.kind === 'rpc' && x.name !== 'restore_v11_branch_transfer_record'), false);
+  assert.equal(tableFailure.history[0].status, 'partial');
+  assert.match(tableFailure.messages.at(-1), /stopped at the first error/);
+
+  const transferFailure = await runRestore({ failAt: 'branch_transfers' });
+  assert.equal(transferFailure.calls.length, 1);
+  assert.equal(transferFailure.calls[0].name, 'restore_v11_branch_transfer_record');
+
+  const voucherFailure = await runRestore({ failAt: 'vouchers' });
+  assert.equal(voucherFailure.calls.at(-1).name, 'restore_v11_voucher_record');
+  assert.equal(voucherFailure.calls.some(x => x.name === 'restore_customer_refund_record'), false);
+
+  const permissionFailure = await runRestore({ role: 'manager', denyModule: 'currency_rates' });
+  assert.equal(permissionFailure.calls.length, 0);
+  assert.equal(permissionFailure.history.length, 0);
+  assert.match(permissionFailure.messages[0], /permission missing/);
+
+  const staff = await runRestore({ role: 'staff', payload: makePayload('staff') });
+  assert.deepEqual(staff.calls.filter(x => x.kind === 'upsert').map(x => x.table),
+    ['customers','bookings','umrah_groups','umrah_cases','umrah_pilgrims','umrah_arrangements','tickets','visas']);
+  assert.equal(staff.calls.some(x => x.kind === 'rpc'), false);
+
+  console.log('Backup restore runtime roundtrip checks passed: owner full restore, first-error stops, permission preflight, no-delete behavior, and staff scope.');
+})().catch(error => { console.error(error); process.exitCode = 1; });
