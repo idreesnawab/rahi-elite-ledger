@@ -145,3 +145,6 @@ jobs:
 
       - name: Enforce granular branch RLS permissions
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226270000_v11_enforce_granular_rls_permissions.sql && psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/granular_rls_policy_enforcement.sql
+
+      - name: Revoke anonymous and PUBLIC default privileges
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261226271000_v11_revoke_anon_default_public_privileges.sql && psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/anon_default_privileges.sql
