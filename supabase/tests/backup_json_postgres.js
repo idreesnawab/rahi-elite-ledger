@@ -60,6 +60,7 @@ const sql = [
   'CREATE TEMP TABLE restore_expected (table_name text NOT NULL, record jsonb NOT NULL);'
 ];
 // Branch rows are synthetic and exist only in this ephemeral PostgreSQL service.
+const restoreActorId = crypto.randomUUID();
 const branchIds = new Set([backup.branch_id]);
 for (const row of backup.tables.branch_transfers || []) {
   if (row.from_branch_id) branchIds.add(row.from_branch_id);
@@ -69,7 +70,7 @@ for (const id of branchIds) {
   const b64 = Buffer.from(JSON.stringify({ id, branch_name: 'Isolated backup restore test branch', is_active: true })).toString('base64');
   sql.push(`INSERT INTO public.branches(id,branch_name,is_active) SELECT x.id,x.branch_name,x.is_active FROM jsonb_populate_record(NULL::public.branches,convert_from(decode(${quote(b64)},'base64'),'UTF8')::jsonb) x;`);
 }
-const referencedUserIds = new Set();
+const referencedUserIds = new Set([restoreActorId]);
 for (const rows of Object.values(backup.tables)) {
   for (const row of rows) {
     for (const key of ['created_by','updated_by','requested_by','approved_by','completed_by','user_id']) {
@@ -78,6 +79,10 @@ for (const rows of Object.values(backup.tables)) {
   }
 }
 for (const id of referencedUserIds) sql.push(`INSERT INTO auth.users(id) VALUES (${quote(id)}::uuid) ON CONFLICT DO NOTHING;`);
+// Run the isolated restore as a synthetic owner so production branch-access triggers
+// exercise their real owner path instead of failing due to an absent JWT/profile.
+sql.push(`INSERT INTO public.profiles(id,full_name,role) VALUES (${quote(restoreActorId)}::uuid,'Isolated restore test owner','owner') ON CONFLICT (id) DO UPDATE SET role='owner';`);
+sql.push(`SELECT set_config('request.jwt.claim.sub',${quote(restoreActorId)},true);`);
 const restoreOrder = [
   'customers','suppliers','bookings','umrah_groups','invoices','umrah_cases',
   'umrah_pilgrims','umrah_arrangements','tickets','visas','cashbook_transfers',
