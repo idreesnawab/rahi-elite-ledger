@@ -1,0 +1,65 @@
+name: Encrypted Supabase Free-Plan Backup
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 2 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  encrypted-database-backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+    steps:
+      - name: Validate required repository secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$SUPABASE_DB_URL" || -z "$BACKUP_ENCRYPTION_PASSPHRASE" ]]; then
+            echo "::error::Add SUPABASE_DB_URL and BACKUP_ENCRYPTION_PASSPHRASE as GitHub Actions secrets before running this workflow."
+            exit 1
+          fi
+          if [[ "${#BACKUP_ENCRYPTION_PASSPHRASE}" -lt 24 ]]; then
+            echo "::error::BACKUP_ENCRYPTION_PASSPHRASE must be at least 24 characters."
+            exit 1
+          fi
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Export database roles, schema, and data
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p backup
+          supabase db dump --remote="$SUPABASE_DB_URL" --file backup/roles.sql --role-only
+          supabase db dump --remote="$SUPABASE_DB_URL" --file backup/schema.sql
+          supabase db dump --remote="$SUPABASE_DB_URL" --file backup/data.sql --use-copy --data-only \
+            -x storage.buckets_vectors -x storage.vector_indexes -x storage.buckets_analytics
+          test -s backup/roles.sql
+          test -s backup/schema.sql
+          test -s backup/data.sql
+          sha256sum backup/*.sql > backup/SHA256SUMS
+      - name: Encrypt backup archive before it leaves the runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -C backup -czf - . | gpg --batch --yes --symmetric --cipher-algo AES256 \
+            --pinentry-mode loopback --passphrase "$BACKUP_ENCRYPTION_PASSPHRASE" \
+            --output "rahi-supabase-backup-${GITHUB_RUN_ID}.tar.gz.gpg"
+          test -s "rahi-supabase-backup-${GITHUB_RUN_ID}.tar.gz.gpg"
+          gpg --batch --yes --decrypt --pinentry-mode loopback \
+            --passphrase "$BACKUP_ENCRYPTION_PASSPHRASE" \
+            "rahi-supabase-backup-${GITHUB_RUN_ID}.tar.gz.gpg" | tar -tzf - >/dev/null
+      - name: Upload encrypted backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rahi-supabase-encrypted-backup-${{ github.run_id }}
+          path: rahi-supabase-backup-${{ github.run_id }}.tar.gz.gpg
+          if-no-files-found: error
+          retention-days: 30
