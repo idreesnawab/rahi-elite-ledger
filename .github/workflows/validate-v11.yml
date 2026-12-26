@@ -55,6 +55,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - name: Create representative V11 schema
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/fixtures/v11_schema.sql
+      - name: Exercise linked records across all V11 business tables in an isolated transaction
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/related_records_integrity.sql
       - name: Validate V11 refund and accounting migration
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/202612250001_customer_refunds.sql
       - name: Restrict anonymous access to accounting RPCs
