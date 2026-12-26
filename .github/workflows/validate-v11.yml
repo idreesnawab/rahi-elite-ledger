@@ -1,6 +1,7 @@
 name: Validate RAHI ELITE V11 source
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - v11-audit-fixes
