@@ -104,3 +104,5 @@ jobs:
 # Redeploy: clip black side marks from RAHI ELITE logo in app and print templates.
 
 # Production redeploy: publish the validated v11-development head after live database migrations.
+
+# Deployment trigger: publish CI-validated V11 restore stop-on-first-error hardening.
