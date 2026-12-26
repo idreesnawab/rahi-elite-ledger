@@ -2391,6 +2391,13 @@ CREATE TRIGGER v11_z_link_guard BEFORE INSERT OR UPDATE ON visas FOR EACH ROW EX
 CREATE TRIGGER v11_preserve_voucher_history BEFORE DELETE ON vouchers FOR EACH ROW EXECUTE FUNCTION v11_prevent_supplier_voucher_delete();
 CREATE TRIGGER vouchers_assign_number BEFORE INSERT ON vouchers FOR EACH ROW EXECUTE FUNCTION v11_assign_voucher_number();
 CREATE TRIGGER vouchers_cashbook_account_sync AFTER INSERT OR UPDATE OF transaction_id, payment_method, reference ON vouchers FOR EACH ROW EXECUTE FUNCTION sync_cashbook_payment_account();
+-- Reproduce the production ACL surface rather than inheriting PostgreSQL's default PUBLIC grants.
+REVOKE ALL ON SCHEMA public FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, anon, authenticated, service_role;
+GRANT USAGE ON SCHEMA auth TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION auth.uid() TO PUBLIC;
+
 GRANT EXECUTE ON FUNCTION public.create_cashbook_entry(uuid,text,numeric,text,date,text,text,text,text,text,text) TO "authenticated";
 GRANT EXECUTE ON FUNCTION public.create_cashbook_entry(uuid,text,numeric,text,date,text,text,text,text,text,text) TO "service_role";
 GRANT EXECUTE ON FUNCTION public.create_cashbook_transfer(uuid,date,numeric,text,text,text,text,text,text,text) TO "authenticated";
