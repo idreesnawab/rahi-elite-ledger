@@ -5,7 +5,18 @@ DECLARE
   n_policies int; n_rls int; n_indexes int; n_fks int; n_constraints int;
 BEGIN
   SELECT count(*) INTO n_tables FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r';
-  SELECT count(*) INTO n_functions FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public';
+  SELECT count(*) INTO n_functions
+  FROM pg_proc p
+  JOIN pg_namespace n ON n.oid=p.pronamespace
+  WHERE n.nspname='public'
+    AND p.prokind = 'f'
+    AND NOT EXISTS (
+      SELECT 1 FROM pg_depend d
+      WHERE d.classid = 'pg_proc'::regclass
+        AND d.objid = p.oid
+        AND d.refclassid = 'pg_extension'::regclass
+        AND d.deptype = 'e'
+    );
   SELECT count(*) INTO n_views FROM pg_views WHERE schemaname='public';
   SELECT count(*) INTO n_triggers FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND NOT t.tgisinternal;
   SELECT count(*) INTO n_policies FROM pg_policies WHERE schemaname='public';
