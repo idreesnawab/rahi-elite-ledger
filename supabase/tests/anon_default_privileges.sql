@@ -1,4 +1,6 @@
--- Verify anon has no current or future access to public API objects.
+-- Verify anon has no current or future access to public application objects.
+-- Future application migrations execute as postgres; platform-owned role defaults
+-- are managed by Supabase and are outside this project's role privileges.
 DO $test$
 DECLARE
   v_count integer;
@@ -7,7 +9,7 @@ BEGIN
   FROM information_schema.role_table_grants
   WHERE table_schema='public' AND grantee='anon';
   IF v_count <> 0 THEN
-    RAISE EXCEPTION 'anon still has % public table grants', v_count;
+    RAISE EXCEPTION 'anon still has % public table grants',v_count;
   END IF;
 
   IF EXISTS (
@@ -33,12 +35,13 @@ BEGIN
     SELECT 1
     FROM pg_default_acl d
     CROSS JOIN LATERAL aclexplode(d.defaclacl) a
-    WHERE d.defaclnamespace='public'::regnamespace
+    WHERE d.defaclrole=(SELECT oid FROM pg_roles WHERE rolname='postgres')
+      AND (d.defaclnamespace=0 OR d.defaclnamespace='public'::regnamespace)
       AND d.defaclobjtype IN ('r','S','f')
       AND (a.grantee=(SELECT oid FROM pg_roles WHERE rolname='anon')
         OR (d.defaclobjtype='f' AND a.grantee=0))
   ) THEN
-    RAISE EXCEPTION 'Unsafe default ACL rows remain: %', (SELECT jsonb_agg(jsonb_build_object('owner',r.rolname,'schema',coalesce(n.nspname,'<global>'),'object_type',d.defaclobjtype,'grantee',coalesce(g.rolname,'PUBLIC'),'privilege',a.privilege_type)) FROM pg_default_acl d JOIN pg_roles r ON r.oid=d.defaclrole LEFT JOIN pg_namespace n ON n.oid=d.defaclnamespace CROSS JOIN LATERAL aclexplode(d.defaclacl) a LEFT JOIN pg_roles g ON g.oid=a.grantee WHERE d.defaclnamespace IN (0,'public'::regnamespace) AND d.defaclobjtype IN ('r','S','f') AND (a.grantee=(SELECT oid FROM pg_roles WHERE rolname='anon') OR (d.defaclobjtype='f' AND a.grantee=0)));
+    RAISE EXCEPTION 'Unsafe postgres default ACL rows remain';
   END IF;
 END;
 $test$;
