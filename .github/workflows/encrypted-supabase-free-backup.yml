@@ -54,6 +54,27 @@ jobs:
             echo "::error::No PostgreSQL URI was found inside SUPABASE_DB_URL. Open Supabase Dashboard > Connect > Session Pooler, copy only the URI field (not the page text), and update the GitHub Actions secret SUPABASE_DB_URL. The URI must contain postgres:// or postgresql://. Never paste it into chat."
             exit 1
           fi
+          # Encode reserved characters in the database password. An unescaped
+          # @, #, /, or : can otherwise be misread as URL authority/path syntax.
+          DB_URL="$(DB_URL_INPUT="$DB_URL" python3 - <<'PY'
+import os
+from urllib.parse import urlsplit, urlunsplit, unquote, quote
+raw = os.environ["DB_URL_INPUT"]
+prefix = "postgres://"
+if not raw.startswith(prefix):
+    raise SystemExit("Unsupported PostgreSQL URI scheme")
+rest = raw[len(prefix):]
+authority, sep, path = rest.partition("/")
+if not sep:
+    raise SystemExit("Database URI is missing its database path")
+userinfo, at, host = authority.rpartition("@")
+if not at or ":" not in userinfo:
+    raise SystemExit("Database URI user/password section is malformed")
+user, password = userinfo.split(":", 1)
+password = quote(unquote(password), safe="")
+print(urlunsplit(("postgres", f"{user}:{password}@{host}", "/" + path, "", "")))
+PY
+          )"
           mkdir -p backup
           supabase db dump --db-url="$DB_URL" --file backup/roles.sql --role-only
           supabase db dump --db-url="$DB_URL" --file backup/schema.sql
