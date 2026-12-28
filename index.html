@@ -1145,7 +1145,7 @@ async function downloadBackup(){
   if(window.RahiOfflineDB?.cacheCoverage){
    const coverage=await window.RahiOfflineDB.cacheCoverage(activeBranchId,names);
    if(!coverage.complete){const missing=coverage.tables.filter(x=>x.complete!==true).map(x=>x.table);throw new Error('Complete backup stopped: verified branch cache is missing '+missing.join(', ')+'. Connect to the internet, open/refresh the branch modules, then retry. No incomplete file was generated.');}
-  }else if(!navigator.onLine)throw new Error('Offline backup stopped: local cache verification is unavailable. No backup file was generated.');
+  }else if(navigator.onLine===false)throw new Error('Offline backup stopped: local cache verification is unavailable. No backup file was generated.');
   const tables={};names.forEach((name,i)=>tables[name]=results[i].data||[]);
   const record_counts={};names.forEach(name=>record_counts[name]=tables[name].length);
   const created_at=new Date().toISOString(),branch=v11Branches.find(b=>b.id===activeBranchId);
