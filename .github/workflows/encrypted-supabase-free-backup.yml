@@ -104,6 +104,32 @@ jobs:
           test -s "$VERIFY_DIR/roles.sql"
           test -s "$VERIFY_DIR/schema.sql"
           test -s "$VERIFY_DIR/data.sql"
+          # Restore into a disposable local PostgreSQL 17 instance. This is an
+          # isolated restore test only; it never writes to the production project.
+          RESTORE_CONTAINER="rahi-restore-${GITHUB_RUN_ID}"
+          docker run -d --name "$RESTORE_CONTAINER" -e POSTGRES_PASSWORD=restore-test-only \
+            -p 127.0.0.1:55432:5432 postgres:17
+          cleanup_restore() { docker rm -f "$RESTORE_CONTAINER" >/dev/null 2>&1 || true; }
+          trap cleanup_restore EXIT
+          for attempt in $(seq 1 40); do
+            if docker exec "$RESTORE_CONTAINER" pg_isready -U postgres >/dev/null 2>&1; then break; fi
+            sleep 2
+          done
+          docker exec "$RESTORE_CONTAINER" pg_isready -U postgres
+          docker exec "$RESTORE_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c \
+            "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN; CREATE SCHEMA auth; CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS 'SELECT NULL::uuid';"
+          docker exec "$RESTORE_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c \
+            "CREATE SCHEMA IF NOT EXISTS extensions; CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions; CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\" WITH SCHEMA extensions;"
+          docker exec -i "$RESTORE_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "$VERIFY_DIR/schema.sql"
+          docker exec -i "$RESTORE_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "$VERIFY_DIR/data.sql"
+          RESTORED_TABLES="$(docker exec "$RESTORE_CONTAINER" psql -U postgres -d postgres -Atqc "SELECT count(*) FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema','auth') AND table_type='BASE TABLE'")"
+          if [[ "$RESTORED_TABLES" -lt 1 ]]; then
+            echo "::error::Isolated restore produced no application tables."
+            exit 1
+          fi
+          echo "Isolated PostgreSQL 17 restore passed; restored application tables: $RESTORED_TABLES"
+          cleanup_restore
+          trap - EXIT
           rm -rf "$VERIFY_DIR"
       - name: Upload encrypted backup artifact
         uses: actions/upload-artifact@v4
