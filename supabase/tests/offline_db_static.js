@@ -27,7 +27,7 @@ const rpcHandlers=[
 for(const name of rpcHandlers)if(!source.includes("name==='"+name+"'")&&!source.includes("includes(name)"))throw new Error('Offline accounting RPC handler missing: '+name);
 if(!source.includes("kind:'rpc'")||!source.includes("status:'pending'"))throw new Error('Offline RPC durable queue missing.');
 if(!source.includes("client.auth.getSession()"))throw new Error('Offline session guard missing.');
-if(!serviceWorker.includes('rahi-elite-v11-shell-v4'))throw new Error('Offline shell cache version was not refreshed.');
+if(!serviceWorker.includes('rahi-elite-v11-shell-v5'))throw new Error('Offline shell cache version was not refreshed.');
 for(const token of ['First-time login needs internet.','Pending changes remain saved locally and have not been uploaded.','not uploaded yet.'])if(!app.includes(token))throw new Error('Offline UI safeguard missing: '+token);
 for(const token of ["cacheCoverage:async(branchId,tables)","branch_cache:","const transferOr=ops.find","await api.setMeta('branch_cache:"])if(!source.includes(token))throw new Error('Offline cache coverage safeguard missing: '+token);
 for(const token of ["Offline report unavailable: this device does not have a verified complete cache","Offline backup stopped: complete local data is not verified","snapshot_source:navigator.onLine?'online-server-plus-local-cache':'verified-offline-local-cache'","if(!window.jspdf?.jsPDF){","Choose “Save as PDF” to create the voucher offline","async function printReports()"])if(!app.includes(token))throw new Error('Offline PDF/report/backup safeguard missing: '+token);
