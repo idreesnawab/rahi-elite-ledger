@@ -274,7 +274,7 @@ input,select,textarea{width:100%;padding:11px 12px;border:1px solid #d5dce5;bord
 <script>
 const SUPABASE_URL='https://imnzvupmnjgfbqvmihdj.supabase.co';
 const SUPABASE_KEY='sb_publishable_S-rNGpfXghQ7TragkiMyrQ_5CZlK5Jx';
-const db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const db=window.RahiOfflineDB.wrapClient(supabase.createClient(SUPABASE_URL,SUPABASE_KEY));
 let rahiLocalDbReady=false;
 async function initOfflineFoundation(){
  const status=document.getElementById('offlineStatus');
