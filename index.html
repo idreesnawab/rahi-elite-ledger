@@ -687,13 +687,15 @@ async function printVoucher(id){
   doc.setTextColor(...muted);doc.setFontSize(8);doc.text(String(branch?.branch_name||'RAHI ELITE'),pageW/2,287,{align:'center'});
   const fileName=String(v.voucher_no||'RAHI-ELITE-Voucher').replace(/[^a-z0-9_-]/gi,'_')+'.pdf';
   const pdfBlob=doc.output('blob');
+  // Trigger a direct download from the original app window as well as providing the preview link.
+  doc.save(fileName);
   const pdfUrl=URL.createObjectURL(pdfBlob);
   const safeName=fileName.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
   viewer.document.open();
   const viewerHtml='<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+safeName+'</title><style>*{box-sizing:border-box}body{margin:0;background:#e9edf3;color:#10233f;font:14px Arial,sans-serif}.toolbar{position:sticky;top:0;z-index:5;background:#10233f;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;color:#fff}.toolbar strong{font-size:14px}.download{background:#b8862b;color:white;padding:12px 16px;border-radius:8px;text-decoration:none;font-weight:bold;white-space:nowrap}#status{padding:10px;text-align:center;color:#10233f;background:#fff}#preview{display:block;width:100%;height:calc(100vh - 58px);border:0;background:#fff}</style></head><body><div class="toolbar"><strong>RAHI ELITE — Voucher PDF</strong><a class="download" href="'+pdfUrl+'" download="'+safeName+'">Download PDF</a></div><div id="status">Voucher PDF ready. Use Download PDF to save or print.</div><iframe id="preview" title="Voucher PDF preview" src="'+pdfUrl+'"></iframe></body></html>';
   viewer.document.write(viewerHtml);
   viewer.document.close();
-  message('Voucher PDF opened in a new page. Use Download PDF at the top to save it.');
+  message('Voucher PDF is downloading and has also opened in a new page for preview.');
  }catch(err){
   if(viewer&&!viewer.closed)viewer.document.body.innerHTML='<p style="padding:20px">PDF could not be prepared: '+String(err?.message||err)+'</p>';
   message('PDF could not be opened: '+(err?.message||err),true);
