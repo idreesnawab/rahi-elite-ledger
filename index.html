@@ -1199,7 +1199,7 @@ $('backupFile').addEventListener('change',async e=>{
   const total=allTables.reduce((n,k)=>n+parsed.tables[k].length,0);
   for(const table of optionalTables){if(parsed.tables[table]!==undefined&&Number(parsed.record_counts?.[table])!==parsed.tables[table].length)throw new Error('Record count check failed for '+table+'.');}
   const integrityLabel=parsed.schema_version===2?'SHA-256 verified':'Legacy V11 file • no checksum';
-  $('backupPreview').textContent='Valid backup • '+(parsed.branch_name||'Selected branch')+' • '+(parsed.created_at||'Unknown date')+' • '+total+' records across '+allTables.length+' tables • '+integrityLabel+'. Restore will only add/update matching IDs; it will not delete existing records.';
+  $('backupPreview').textContent='Valid backup • '+(parsed.branch_name||'Selected branch')+' • '+(parsed.created_at||'Unknown date')+' • '+total+' records across '+allTables.length+' tables • '+integrityLabel+'. '+(Number(parsed.pending_local_changes||0)?Number(parsed.pending_local_changes)+' pending local operations are included for audit only; restore will NOT replay them. ':'')+'Restore will only add/update matching IDs; it will not delete existing records.';
   $('restoreBtn').disabled=false;
  }catch(err){restorePayload=null;$('backupPreview').textContent=err.message;message(err.message,true);}
 });
