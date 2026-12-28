@@ -1151,8 +1151,8 @@ async function downloadBackup(){
   const created_at=new Date().toISOString(),branch=v11Branches.find(b=>b.id===activeBranchId);
   const allPending=window.RahiOfflineDB?await window.RahiOfflineDB.pending():[];
   // A branch backup must never carry queued payloads belonging to another branch.
-  const pendingLocal=allPending.filter(m=>m.branch_id===activeBranchId||Array.isArray(m.branch_ids)&&m.branch_ids.includes(activeBranchId));
-  const payload={app:'RAHI ELITE LEDGER',version:11,schema_version:2,backup_type:'branch-data-v11',branch_id:activeBranchId,branch_name:branch?.branch_name||'',created_at,snapshot_source:navigator.onLine?'online-server-plus-local-cache':'verified-offline-local-cache',pending_local_changes:pendingLocal.length,pending_operations:pendingLocal,pending_sync_notice:pendingLocal.length?'Queued operations for this branch are included for audit only and are not replayed by restore.':'No pending local operations for this branch at backup time.',tables,record_counts};
+  const pendingLocal=allPending.filter(m=>m.branch_id===activeBranchId||Array.isArray(m.branch_ids)&&m.branch_ids.length===1&&m.branch_ids[0]===activeBranchId);
+  const payload={app:'RAHI ELITE LEDGER',version:11,schema_version:2,backup_type:'branch-data-v11',branch_id:activeBranchId,branch_name:branch?.branch_name||'',created_at,snapshot_source:navigator.onLine?'online-server-plus-local-cache':'verified-offline-local-cache',pending_local_changes:pendingLocal.length,pending_operations:pendingLocal,pending_sync_notice:pendingLocal.length?'Queued operations for this branch are included for audit only and are not replayed by restore.':allPending.some(m=>m.branch_ids?.includes(activeBranchId)&&m.branch_ids.length>1)?'Cross-branch queued operations are intentionally excluded from this single-branch backup.':'No pending local operations for this branch at backup time.',tables,record_counts};
   const checksum=await backupSha256(JSON.stringify(payload));
   payload.integrity={algorithm:'SHA-256',checksum_sha256:checksum};
   const json=JSON.stringify(payload,null,2),blob=new Blob([json],{type:'application/json'});
