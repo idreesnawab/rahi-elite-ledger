@@ -50,7 +50,7 @@
   for(const incoming of rows){const key=keyOf(incoming);if(key==null)continue;map.set(key,{...(map.get(key)||{}),...clone(incoming)});}
   await putMany(table,[...map.values()]);
  }
- async function enqueue(item){const row={...clone(item),mutation_id:item.mutation_id||('local-'+uuid()),status:'pending',created_at:item.created_at||new Date().toISOString(),attempts:0};await runTx(['outbox'],'readwrite',s=>request(s.outbox.put(row)));return row;}
+ async function enqueue(item){const row={...clone(item),mutation_id:item.mutation_id||('local-'+uuid()),status:'pending',created_at:item.created_at||new Date().toISOString(),attempts:0};await runTx(['outbox'],'readwrite',s=>request(s.outbox.put(row)));try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}return row;}
  const api={
   version:DB_VERSION,tables:TABLES.slice(),
   ready:async()=>{const d=await open();return {name:DB_NAME,version:d.version,stores:Array.from(d.objectStoreNames)};},
@@ -111,6 +111,7 @@
      const names=[...new Set([...records.map(x=>x.table),'outbox'])];
      const q=rpcQueue(rpcName,rpcArgs);
      await runTx(names,'readwrite',stores=>{records.forEach(x=>stores[x.table].put(keyRecord(x.table,clone(x.row))));stores.outbox.put(q);});
+     try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}
      return {data:result,error:null};
     };
     const tx=(type,amount,currency,date,description,category,branch,extra={})=>({id:uuid(),type,amount,currency,transaction_date:date||today,description,category,branch_id:branch,account_type:'cash',account_name:'Cash in Hand',created_at:now,...extra});
