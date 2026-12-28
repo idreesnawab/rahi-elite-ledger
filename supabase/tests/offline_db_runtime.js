@@ -71,6 +71,8 @@ const db=api.wrapClient(client);
  assert.equal(completed.error,null);
  const pending=await api.pending();
  assert.ok(pending.length>=9,'all offline RPCs should be durably queued');
+ const queuedCashbook=pending.find(x=>x.kind==='rpc'&&x.rpc_name==='create_cashbook_entry');
+ assert.equal(queuedCashbook.local_records[0].record.type,'Income','RPC queue must retain the local accounting record for later reconciliation');
  const duplicate=await db.rpc('receive_customer_payment',{p_invoice_id:'i1',p_amount:250,p_payment_date:'2026-12-28',p_request_id:'req-customer-1'});
  assert.equal(duplicate.data.duplicate,true);
  await api.put('suppliers',{id:'s2',name:'Other Branch Supplier',branch_id:'b2'});
