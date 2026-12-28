@@ -78,11 +78,11 @@ jobs:
             pg_dump --dbname="$DB_URL" --no-owner --no-privileges --schema-only \
               --exclude-schema=auth --exclude-schema=storage --exclude-schema=extensions \
               --exclude-schema=graphql --exclude-schema=graphql_public --exclude-schema=realtime \
-              --exclude-schema=supabase_migrations --exclude-schema=vault > /backup/schema.sql
+              --exclude-schema=supabase_migrations --exclude-schema=vault --exclude-extension=supabase_vault > /backup/schema.sql
             pg_dump --dbname="$DB_URL" --no-owner --no-privileges --data-only \
               --exclude-schema=auth --exclude-schema=storage --exclude-schema=extensions \
               --exclude-schema=graphql --exclude-schema=graphql_public --exclude-schema=realtime \
-              --exclude-schema=supabase_migrations --exclude-schema=vault > /backup/data.sql
+              --exclude-schema=supabase_migrations --exclude-schema=vault --exclude-extension=supabase_vault > /backup/data.sql
           '
           test -s backup/roles.sql
           test -s backup/schema.sql
