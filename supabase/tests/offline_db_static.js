@@ -7,6 +7,7 @@ const required=[
  "function scopeRows(table,rows,ctx)",
  "function assertLocalWrite(table,operation,row,ctx,isExisting=false)",
  "async function localContext(client)",
+ "function isNetworkError(error)",
  "function compareFilter(row,column,operator,value)",
  "if(o.type==='neq'||o.type==='gt'||o.type==='gte'||o.type==='lt'||o.type==='lte')",
  "if(o.type==='match')",
