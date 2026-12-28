@@ -131,7 +131,7 @@
       if(write.type==='update'){changed=matched.map(row=>{const updated={...row,...clone(write.value),updated_at:new Date().toISOString()};assertLocalWrite(table,'update',updated,ctx,true);return updated;});}
       else{changed=matched;}
      }
-     const mutation={mutation_id:'local-'+uuid(),kind:'table_mutation',table,operation:write.type,payload:clone(write.value),options:clone(write.options||{}),filters:ops.filter(o=>['eq','neq','gt','gte','lt','lte','is','not','match','in','or','filter'].includes(o.type)),branch_id:changed[0]?.branch_id||null,status:'pending',created_at:new Date().toISOString(),attempts:0};
+     const mutation={mutation_id:'local-'+uuid(),kind:'table_mutation',table,operation:write.type,payload:clone(['insert','upsert'].includes(write.type)?changed:write.value),options:clone(write.options||{}),filters:ops.filter(o=>['eq','neq','gt','gte','lt','lte','is','not','match','in','or','filter'].includes(o.type)),branch_id:changed[0]?.branch_id||null,status:'pending',created_at:new Date().toISOString(),attempts:0};
      await runTx([table,'outbox'],'readwrite',stores=>{if(write.type==='delete')changed.forEach(row=>stores[table].delete(row.id||row._local_key));else changed.forEach(row=>stores[table].put(keyRecord(table,clone(row))));stores.outbox.put(mutation);});
      try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}
      return shape(changed,ops);
