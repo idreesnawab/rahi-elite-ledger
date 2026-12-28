@@ -87,9 +87,140 @@
     return shape(rows,ops);
    }catch(e){return {data:null,error:{message:e.message||String(e)}};}
   },
+  localRpc:async(name,args,client)=>{
+   const fail=message=>({data:null,error:{message}});
+   try{
+    const auth=await client.auth.getSession(),user=auth?.data?.session?.user;
+    if(!user?.id)return fail('Offline access requires a previously authenticated session. No changes were made.');
+    const uid=user.id,now=new Date().toISOString(),today=now.slice(0,10),id=uuid(),a=args||{};
+    const [profiles,memberships,permissionRows,branches]=await Promise.all([all('profiles'),all('branch_memberships'),all('branch_member_permissions'),all('branches')]);
+    const profile=profiles.find(x=>x.id===uid)||{},owner=String(profile.role||'').toLowerCase()==='owner';
+    const membershipFor=branch=>memberships.find(x=>x.user_id===uid&&x.branch_id===branch&&x.is_active!==false);
+    const roleFor=branch=>owner?'owner':String(membershipFor(branch)?.role||'staff').toLowerCase();
+    const can=(branch,module,action)=>{
+     if(owner)return true;
+     if(!membershipFor(branch))return false;
+     const role=roleFor(branch),custom=permissionRows.find(x=>x.branch_id===branch&&x.user_id===uid)?.permissions?.[module]?.[action];
+     if(typeof custom==='boolean')return custom;
+     if(role==='manager')return true;
+     return ['customers','bookings','tickets','visas','umrah_cases'].includes(module)&&['view','add','edit'].includes(action);
+    };
+    const active=id=>branches.some(x=>x.id===id&&x.is_active!==false);
+    const rpcQueue=(rpcName,rpcArgs)=>({mutation_id:'local-'+uuid(),kind:'rpc',rpc_name:rpcName,payload:clone(rpcArgs),status:'pending',created_at:now,attempts:0});
+    const commit=async(records,rpcName,rpcArgs,result)=>{
+     const names=[...new Set([...records.map(x=>x.table),'outbox'])];
+     const q=rpcQueue(rpcName,rpcArgs);
+     await runTx(names,'readwrite',stores=>{records.forEach(x=>stores[x.table].put(keyRecord(x.table,clone(x.row))));stores.outbox.put(q);});
+     return {data:result,error:null};
+    };
+    const tx=(type,amount,currency,date,description,category,branch,extra={})=>({id:uuid(),type,amount,currency,transaction_date:date||today,description,category,branch_id:branch,account_type:'cash',account_name:'Cash in Hand',created_at:now,...extra});
+    const amount=n=>{const v=Number(n);if(!Number.isFinite(v)||v<=0||Math.round(v*100)!==v*100)throw new Error('Amount must be positive and have at most two decimal places.');return Number(v.toFixed(2));};
+    const currency=v=>{const x=String(v||'PKR').toUpperCase();if(!['PKR','SAR','USD'].includes(x))throw new Error('Unsupported currency.');return x;};
+    if(name==='create_cashbook_entry'){
+     const branch=a.p_branch_id,amt=amount(a.p_amount),cur=currency(a.p_currency);
+     if(!can(branch,'cashbook','add'))throw new Error('Cashbook permission required.');
+     if(!['Income','Expense'].includes(a.p_entry_type)||!['cash','bank'].includes(a.p_account_type)||!String(a.p_description||'').trim())throw new Error('Invalid cashbook entry details.');
+     if(a.p_account_type==='bank'&&!String(a.p_account_name||'').trim())throw new Error('Bank account name is required.');
+     const row=tx(a.p_entry_type,amt,cur,a.p_date,String(a.p_description).trim(),a.p_category||null,branch,{account_type:a.p_account_type,account_name:a.p_account_type==='cash'?'Cash in Hand':a.p_account_name,payment_method:a.p_payment_method||null,reference:a.p_reference||null});
+     return commit([{table:'transactions',row}],name,a,row.id);
+    }
+    if(name==='create_cashbook_transfer'){
+     const branch=a.p_branch_id,amt=amount(a.p_amount),cur=currency(a.p_currency),fromType=a.p_from_type,toType=a.p_to_type;
+     if(!can(branch,'cashbook','add'))throw new Error('Cashbook permission required.');
+     const fromName=fromType==='cash'?'Cash in Hand':String(a.p_from_name||'').trim(),toName=toType==='cash'?'Cash in Hand':String(a.p_to_name||'').trim();
+     if(!['cash','bank'].includes(fromType)||!['cash','bank'].includes(toType)||!fromName||!toName||(fromType===toType&&fromName.toLowerCase()===toName.toLowerCase()))throw new Error('Choose two different valid accounts.');
+     const row={id,branch_id:branch,transfer_date:a.p_date||today,amount:amt,currency:cur,from_account_type:fromType,from_account_name:fromName,to_account_type:toType,to_account_name:toName,reference:a.p_reference||null,notes:a.p_notes||null,created_by:uid,created_at:now};
+     const out=tx('Expense',amt,cur,a.p_date,'Transfer to '+toName,'Cash/Bank Transfer',branch,{account_type:fromType,account_name:fromName,reference:a.p_reference||null,cashbook_transfer_id:id});
+     const inc=tx('Income',amt,cur,a.p_date,'Transfer from '+fromName,'Cash/Bank Transfer',branch,{account_type:toType,account_name:toName,reference:a.p_reference||null,cashbook_transfer_id:id});
+     return commit([{table:'cashbook_transfers',row},{table:'transactions',row:out},{table:'transactions',row:inc}],name,a,id);
+    }
+    if(name==='create_supplier_bill'){
+     const supplier=(await all('suppliers')).find(x=>x.id===a.p_supplier_id);if(!supplier)throw new Error('Supplier not found.');
+     if(!can(supplier.branch_id,'supplier_bills','add'))throw new Error('Supplier bill permission required.');
+     const amt=amount(a.p_amount),cur=currency(a.p_currency);
+     const row={id,supplier_id:supplier.id,branch_id:supplier.branch_id,bill_no:String(a.p_bill_no||'').trim()||null,bill_type:'regular',bill_date:a.p_bill_date||today,total_amount:amt,paid_amount:0,currency:cur,status:'Pending',notes:a.p_notes||null,created_by:uid,created_at:now};
+     return commit([{table:'supplier_bills',row}],name,a,{success:true,bill_id:id,branch_id:supplier.branch_id});
+    }
+    if(name==='pay_supplier_bill'){
+     const bill=(await all('supplier_bills')).find(x=>x.id===a.p_bill_id);if(!bill)throw new Error('Supplier bill not found.');
+     if(!a.p_request_id)throw new Error('Payment request ID required.');
+     if(!can(bill.branch_id,'supplier_payments','add'))throw new Error('Supplier payment permission required.');
+     const old=(await all('supplier_payments')).find(x=>x.idempotency_key===a.p_request_id);
+     if(old)return {data:{payment_id:old.id,transaction_id:old.transaction_id,duplicate:true},error:null};
+     const amt=amount(a.p_amount),balance=Number(bill.total_amount)-Number(bill.paid_amount||0);if(amt>balance)throw new Error('Payment exceeds outstanding balance.');
+     const cur=currency(bill.currency),transaction=tx('Expense',amt,cur,a.p_payment_date,'Payment for supplier bill '+(bill.bill_no||bill.id),'Supplier Payment',bill.branch_id,{transfer_id:null});
+     const payment={id:uuid(),supplier_id:bill.supplier_id,bill_id:bill.id,amount:amt,currency:cur,payment_date:a.p_payment_date||today,payment_method:a.p_payment_method||null,reference:a.p_reference||null,notes:a.p_notes||null,transaction_id:transaction.id,created_by:uid,idempotency_key:a.p_request_id,branch_id:bill.branch_id,created_at:now};
+     const updated={...bill,paid_amount:Number(bill.paid_amount||0)+amt,status:Number(bill.paid_amount||0)+amt>=Number(bill.total_amount)?'Paid':'Partial'};
+     return commit([{table:'transactions',row:transaction},{table:'supplier_payments',row:payment},{table:'supplier_bills',row:updated}],name,a,{payment_id:payment.id,transaction_id:transaction.id,duplicate:false});
+    }
+    if(name==='receive_customer_payment'){
+     if(!a.p_request_id)throw new Error('Payment request ID required.');
+     const old=(await all('customer_payments')).find(x=>x.idempotency_key===a.p_request_id);if(old)return {data:{payment_id:old.id,transaction_id:old.transaction_id,duplicate:true},error:null};
+     const invoice=(await all('invoices')).find(x=>x.id===a.p_invoice_id);if(!invoice)throw new Error('Invoice not found.');
+     if(!can(invoice.branch_id,'customer_payments','add'))throw new Error('Customer payment permission required.');
+     const amt=amount(a.p_amount),balance=Number(invoice.amount||0)-Number(invoice.paid||0);if(amt>balance)throw new Error('Payment exceeds outstanding balance.');
+     const cur=currency(invoice.currency),newPaid=Number(invoice.paid||0)+amt;
+     const transaction=tx('Income',amt,cur,a.p_payment_date,'Payment received for invoice '+invoice.invoice_no,'Customer Payment',invoice.branch_id,{customer_id:invoice.customer_id,booking_id:invoice.booking_id||null});
+     const payment={id:uuid(),customer_id:invoice.customer_id,invoice_id:invoice.id,amount:amt,currency:cur,payment_date:a.p_payment_date||today,payment_method:a.p_payment_method||null,reference:a.p_reference||null,notes:a.p_notes||null,transaction_id:transaction.id,created_by:uid,branch_id:invoice.branch_id,idempotency_key:a.p_request_id,created_at:now};
+     const updated={...invoice,paid:newPaid,status:newPaid>=Number(invoice.amount||0)?'Paid':newPaid>0?'Partial':'Pending'};
+     return commit([{table:'transactions',row:transaction},{table:'customer_payments',row:payment},{table:'invoices',row:updated}],name,a,{payment_id:payment.id,transaction_id:transaction.id,duplicate:false});
+    }
+    if(name==='refund_customer_payment'){
+     if(!a.p_request_id)throw new Error('Refund request ID required.');
+     const old=(await all('customer_refunds')).find(x=>x.idempotency_key===a.p_request_id);if(old)return {data:{refund_id:old.id,duplicate:true},error:null};
+     const payment=(await all('customer_payments')).find(x=>x.id===a.p_payment_id);if(!payment)throw new Error('Customer payment not found.');
+     if(!can(payment.branch_id,'customer_refunds','add'))throw new Error('Customer refund permission required.');
+     const invoice=(await all('invoices')).find(x=>x.id===payment.invoice_id);if(!invoice)throw new Error('Related invoice not found.');
+     const refunds=(await all('customer_refunds')).filter(x=>x.payment_id===payment.id),refunded=refunds.reduce((n,x)=>n+Number(x.amount||0),0),amt=amount(a.p_amount);
+     if(amt>Number(payment.amount)-refunded||amt>Number(invoice.paid||0))throw new Error('Refund exceeds the unrefunded payment or invoice paid balance.');
+     const cur=currency(payment.currency),newPaid=Math.max(0,Number(invoice.paid||0)-amt);
+     const transaction=tx('Expense',amt,cur,a.p_refund_date,'Refund for invoice '+(invoice.invoice_no||invoice.id),'Customer Refund',payment.branch_id,{customer_id:payment.customer_id,booking_id:invoice.booking_id||null});
+     const refund={id:uuid(),customer_id:payment.customer_id,invoice_id:payment.invoice_id,payment_id:payment.id,amount:amt,currency:cur,refund_date:a.p_refund_date||today,payment_method:a.p_payment_method||null,reference:a.p_reference||null,notes:a.p_notes||null,transaction_id:transaction.id,idempotency_key:a.p_request_id,branch_id:payment.branch_id,created_by:uid,created_at:now};
+     const updated={...invoice,paid:newPaid,status:newPaid>=Number(invoice.amount||0)?'Paid':newPaid>0?'Partial':'Pending'};
+     return commit([{table:'transactions',row:transaction},{table:'customer_refunds',row:refund},{table:'invoices',row:updated}],name,a,{refund_id:refund.id,transaction_id:transaction.id,duplicate:false});
+    }
+    if(name==='create_v11_voucher'){
+     const branch=a.p_branch_id;if(!can(branch,'vouchers','add'))throw new Error('Voucher permission required.');
+     const amt=amount(a.p_amount),cur=currency(a.p_currency),type=a.p_voucher_type,narration=String(a.p_narration||'').trim();
+     if(!['Payment Voucher','Receipt Voucher','Journal Voucher','Expense Voucher'].includes(type)||!narration)throw new Error('Invalid voucher details.');
+     if(type==='Journal Voucher'&&(!a.p_debit_account||!a.p_credit_account||a.p_debit_account===a.p_credit_account))throw new Error('Journal voucher requires different debit and credit accounts.');
+     const txType=['Payment Voucher','Expense Voucher'].includes(type)?'Expense':type==='Receipt Voucher'?'Income':null;
+     const transaction=txType?tx(txType,amt,cur,a.p_voucher_date,(a.p_party_name?String(a.p_party_name)+' — ':'')+narration,type,branch):null;
+     const row={id,voucher_no:'PENDING-OFFLINE',branch_id:branch,voucher_type:type,voucher_date:a.p_voucher_date||today,amount:amt,currency:cur,party_name:a.p_party_name||null,narration,debit_account:a.p_debit_account||null,credit_account:a.p_credit_account||null,payment_method:a.p_payment_method||null,reference:a.p_reference||null,transaction_id:transaction?.id||null,created_by:uid,created_at:now};
+     const records=[{table:'vouchers',row}];if(transaction)records.push({table:'transactions',row:transaction});
+     return commit(records,name,a,row);
+    }
+    if(name==='v11_request_branch_transfer'){
+     const from=a.p_from_branch_id,to=a.p_to_branch_id,amt=amount(a.p_amount),cur=currency(a.p_currency);
+     if(!from||!to||from===to||!can(from,'branch_transfers','manage')||!active(to))throw new Error('Source manager permission and active destination branch are required.');
+     const row={id,from_branch_id:from,to_branch_id:to,amount:amt,currency:cur,transfer_date:a.p_transfer_date||today,status:'pending',notes:a.p_notes||null,requested_by:uid,created_at:now,updated_at:now};
+     return commit([{table:'branch_transfers',row}],name,a,{success:true,transfer_id:id,status:'pending'});
+    }
+    if(['v11_approve_branch_transfer','v11_complete_branch_transfer'].includes(name)){
+     const transfer=(await all('branch_transfers')).find(x=>x.id===a.p_transfer_id);if(!transfer)throw new Error('Transfer not found.');
+     const approve=name==='v11_approve_branch_transfer';
+     if(approve){if(!(owner||roleFor(transfer.to_branch_id)==='manager')||transfer.status!=='pending')throw new Error('Destination manager approval is required for a pending transfer.');
+      const updated={...transfer,status:'approved',approved_by:uid,updated_at:now};return commit([{table:'branch_transfers',row:updated}],name,a,{success:true,transfer_id:transfer.id,status:'approved'});
+     }
+     if(!(owner||roleFor(transfer.from_branch_id)==='manager')||transfer.status!=='approved')throw new Error('Source manager approval and an approved transfer are required.');
+     const existing=(await all('transactions')).filter(x=>x.transfer_id===transfer.id);if(existing.length)throw new Error('Transfer ledger entries already exist.');
+     const expense=tx('Expense',Number(transfer.amount),transfer.currency,transfer.transfer_date,'Transfer sent to branch '+transfer.to_branch_id,'Branch Transfer',transfer.from_branch_id,{transfer_id:transfer.id});
+     const income=tx('Income',Number(transfer.amount),transfer.currency,transfer.transfer_date,'Transfer received from branch '+transfer.from_branch_id,'Branch Transfer',transfer.to_branch_id,{transfer_id:transfer.id});
+     const updated={...transfer,status:'completed',completed_by:uid,updated_at:now};
+     return commit([{table:'transactions',row:expense},{table:'transactions',row:income},{table:'branch_transfers',row:updated}],name,a,{success:true,transfer_id:transfer.id,expense_transaction_id:expense.id,income_transaction_id:income.id,status:'completed'});
+    }
+    if(name==='restore_v11_branch_transfer_record'||name==='restore_v11_voucher_record'||name==='restore_customer_refund_record'){
+     const table=name==='restore_v11_branch_transfer_record'?'branch_transfers':name==='restore_v11_voucher_record'?'vouchers':'customer_refunds',row=clone(a.p_record);
+     if(!row?.id)throw new Error('Restore record is missing its ID.');
+     if(!owner)throw new Error('Only the owner can restore financial records offline.');
+     return commit([{table,row}],name,a,{success:true,id:row.id});
+    }
+    return fail('This operation is not available offline yet. No changes were made.');
+   }catch(e){return {data:null,error:{message:e?.message||String(e)}};}
+  },
   wrapClient(client){
    const from=table=>makeQuery(client.from(table),table,[]);
-   return new Proxy(client,{get(target,prop){if(prop==='from')return from;if(prop==='rpc')return (...args)=>{if(!navigator.onLine)return Promise.resolve({data:null,error:{message:'This accounting operation requires an online connection and has not yet been enabled for offline execution. No changes were made.'}});return target.rpc(...args);};return Reflect.get(target,prop,target);}});
+   return new Proxy(client,{get(target,prop){if(prop==='from')return from;if(prop==='rpc')return (...args)=>{if(!navigator.onLine)return api.localRpc(args[0],args[1],target);return target.rpc(...args);};return Reflect.get(target,prop,target);}});
   }
  };
  function compareFilter(row,column,operator,value){const actual=row[column];if(operator==='eq')return String(actual??'')===String(value??'');if(operator==='neq')return String(actual??'')!==String(value??'');if(operator==='gt')return actual!=null&&actual>value;if(operator==='gte')return actual!=null&&actual>=value;if(operator==='lt')return actual!=null&&actual<value;if(operator==='lte')return actual!=null&&actual<=value;if(operator==='is')return value==='null'?actual==null:String(actual)===String(value);return false;}
