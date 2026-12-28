@@ -122,12 +122,12 @@
      let changed=[];
      if(write.type==='insert'||write.type==='upsert'){
       const incoming=Array.isArray(write.value)?write.value:[write.value],existing=await all(table),map=new Map(existing.map(x=>[x.id,x])),conflict=(write.options?.onConflict||'id').split(',').map(x=>x.trim()).filter(Boolean);
-      const rows=incoming.map(input=>{const prior=write.type==='upsert'?existing.find(row=>conflict.every(col=>String(row[col]??'')===String(input[col]??''))):null;const id=input.id||prior?.id||uuid(),row={...(prior||{}),...clone(input),id,created_at:input.created_at||prior?.created_at||new Date().toISOString(),updated_at:new Date().toISOString()};assertLocalWrite(table,write.type,row,ctx,!!prior);return row;});
+      const rows=incoming.map(input=>{const prior=write.type==='upsert'?existing.find(row=>conflict.every(col=>String(row[col]??'')===String(input[col]??''))):null;if(prior)assertLocalWrite(table,'update',prior,ctx,true);const id=input.id||prior?.id||uuid(),row={...(prior||{}),...clone(input),id,created_at:input.created_at||prior?.created_at||new Date().toISOString(),updated_at:new Date().toISOString()};assertLocalWrite(table,write.type,row,ctx,!!prior);return row;});
       rows.forEach(x=>map.set(x.id,{...(map.get(x.id)||{}),...x}));await putMany(table,rows);changed=rows;
      }else{
       const existing=scopeRows(table,await all(table),ctx),matched=existing.filter(row=>matches(row,ops));
       matched.forEach(row=>assertLocalWrite(table,write.type,row,ctx,true));
-      if(write.type==='update'){changed=matched.map(row=>({...row,...clone(write.value),updated_at:new Date().toISOString()}));await putMany(table,changed);}
+      if(write.type==='update'){changed=matched.map(row=>{const updated={...row,...clone(write.value),updated_at:new Date().toISOString()};assertLocalWrite(table,'update',updated,ctx,true);return updated;});await putMany(table,changed);}
       else{changed=matched;for(const row of matched)await api.remove(table,row.id||row._local_key);}
      }
      await enqueue({kind:'table_mutation',table,operation:write.type,payload:clone(write.value),options:clone(write.options||{}),filters:ops.filter(o=>['eq','neq','gt','gte','lt','lte','is','not','match','in','or','filter'].includes(o.type)),branch_id:changed[0]?.branch_id||null});
