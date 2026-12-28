@@ -16,7 +16,7 @@ Last verified: 2026-12-28 (UTC)
 - Workflow: `.github/workflows/encrypted-supabase-free-backup.yml`
 - Trigger: manual, push to `main`, and weekly Monday schedule at 02:23 UTC
 - Required GitHub Actions secrets (names only): `SUPABASE_DB_URL`, `BACKUP_ENCRYPTION_PASSPHRASE`
-- Export format: PostgreSQL 17 SQL dumps for roles, application schema, and application data
+- Export format: PostgreSQL 17 SQL dumps for roles, application schema, application data, plus `auth.users` and `auth.identities` (including password hashes and provider identity metadata)
 - Encryption: GPG symmetric AES-256
 - Integrity: SHA-256 manifest; checked before and after encryption/decryption
 - Artifact retention: 30 days
@@ -34,7 +34,7 @@ Last verified: 2026-12-28 (UTC)
 
 ## Supabase Auth and Storage
 - Live read-only verification query on 2026-12-28: 2 Auth users, 2 Auth identities, and 2 Auth sessions.
-- The current encrypted SQL artifact intentionally excludes the managed `auth` schema; therefore those Auth records and sessions are not included in the current backup. Do not treat the application restore test as an Auth restore test.
+- The original encrypted SQL artifact excluded Auth. The workflow was updated on 2026-12-28 to export `auth.users` and `auth.identities` into a separate `auth-data.sql` file inside the same AES-256 encrypted archive, with explicit presence checks after decryption. The first workflow run for this change is required before treating the new Auth export as verified. Active sessions are intentionally not backed up; users must sign in again after recovery.
 - Supabase Storage live verification query on 2026-12-28: 0 Storage buckets and 0 Storage objects.
 - Therefore no Storage object binaries existed to export at verification time.
 - Recheck bucket/object counts before relying on a future recovery. If buckets are added, their binaries need a separate encrypted export; PostgreSQL SQL dumps do not contain those binary files.
@@ -52,13 +52,13 @@ Last verified: 2026-12-28 (UTC)
 
 ## Recovery gaps / items not exported
 - Supabase Auth currently has 2 users, 2 identities, and 2 sessions, but these records are not included in the current encrypted SQL artifact. Provider configuration, redirect URLs, SMTP settings, and Auth security settings are also not exported.
-- A safe, supported Auth export/import path and project-level Auth configuration export still need to be established before claiming Auth disaster recovery.
+- Auth user/identity data export is now implemented in the workflow but awaits a successful post-change run and a full isolated Auth-table restore test. Project-level Auth configuration (providers, redirect URLs, SMTP, leaked-password protection, JWT/signing-key settings) remains outside this workflow and is not exposed by the currently connected Supabase project tools.
 - Supabase Vault contents, project secrets, API keys, custom domains, platform-level settings, and Edge Function deployment secrets are not in the encrypted SQL artifact.
 - Storage binaries are currently absent (0 buckets / 0 objects), but require separate backup if Storage is used later.
 - Latest Supabase security check (2026-12-28): no critical findings; performance and health checks reported no warnings.
 - Direct SQL security audit (2026-12-28): 0 public tables without RLS; 0 RLS tables without policies; 0 public tables granting SELECT to `anon`; 0 public SECURITY DEFINER functions executable by `anon`; 0 public SECURITY DEFINER functions without a fixed `search_path`.
-- Supabase linter reports 20 SECURITY DEFINER functions executable by `authenticated`. These are used by the app's authenticated RPC and permission helpers; source inspection found authentication/branch-permission checks in the RPCs, with `v11_can_manage_branch` delegating to owner/manager helpers. Do not revoke these grants wholesale: that could disable legitimate ledger functions. A targeted per-function authorization test suite is still needed.
-- Supabase Auth leaked-password protection is disabled. This is a project-level Auth setting, not a SQL setting; the available project/database interface does not expose a safe control to enable it. It remains an explicit configuration gap.
+- Supabase linter reports 20 SECURITY DEFINER functions executable by `authenticated`. Static source inspection confirms all 20 check `auth.uid()` directly or delegate to permission/manager helpers; the write RPCs also include branch/module permission checks or guarded manager helper calls. This is not a substitute for positive/negative runtime authorization tests with owner, manager, staff, and unauthenticated identities. Do not revoke these grants wholesale: that could disable legitimate ledger functions.
+- Supabase Auth leaked-password protection is disabled (confirmed by the security advisor). This is a project-level Auth setting, not a SQL setting; the currently connected project interface does not expose a control to change it. It remains an explicit configuration gap requiring the Auth Dashboard.
 - Supabase Free plan has no native point-in-time recovery guarantee equivalent to a paid PITR plan. This workflow is an independent logical backup, not a Supabase-managed full-project snapshot.
 
 ## Safe handling
