@@ -132,3 +132,5 @@ jobs:
 # Redeploy V11 with PDF MIME and %PDF signature validation.
 
 # Redeploy: fix early IndexedDB status initialization order.
+
+# Redeploy: report offline cache ready only after service worker activation.
