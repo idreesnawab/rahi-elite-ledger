@@ -108,3 +108,5 @@ jobs:
 # Deployment trigger: publish CI-validated V11 restore stop-on-first-error hardening.
 
 # Deployment trigger: publish voucher PDF preview and invoice navigation icon fix after validation.
+
+# Redeploy: correct generated blob URL binding and use a consistent inline SVG invoice icon.
