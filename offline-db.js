@@ -72,6 +72,7 @@
    for(const id of pendingDeletes)await api.remove(table,id);
   }
   else if(branchScoped){const existing=await all(table),outside=existing.filter(row=>row.branch_id!==branchFilter.value);await replaceAll(table,[...outside,...rows]);}
+  else if(transferScoped){const existing=await all(table),outside=existing.filter(row=>row.from_branch_id!==scopeBranch&&row.to_branch_id!==scopeBranch);await replaceAll(table,[...outside,...rows]);}
   else if(full)await replaceAll(table,rows);
   else await cacheRows(table,rows);
   if(scopeBranch)await api.setMeta('branch_cache:'+scopeBranch+':'+table,{complete:true,record_count:rows.length,updated_at:new Date().toISOString()});
