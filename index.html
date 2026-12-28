@@ -1142,7 +1142,7 @@ async function downloadBackup(){
   const record_counts={};names.forEach(name=>record_counts[name]=tables[name].length);
   const created_at=new Date().toISOString(),branch=v11Branches.find(b=>b.id===activeBranchId);
   const pendingLocal=window.RahiOfflineDB?await window.RahiOfflineDB.pending():[];
-  const payload={app:'RAHI ELITE LEDGER',version:11,schema_version:2,backup_type:'branch-data-v11',branch_id:activeBranchId,branch_name:branch?.branch_name||'',created_at,snapshot_source:navigator.onLine?'online-server-plus-local-cache':'verified-offline-local-cache',pending_local_changes:pendingLocal.length,tables,record_counts};
+  const payload={app:'RAHI ELITE LEDGER',version:11,schema_version:2,backup_type:'branch-data-v11',branch_id:activeBranchId,branch_name:branch?.branch_name||'',created_at,snapshot_source:navigator.onLine?'online-server-plus-local-cache':'verified-offline-local-cache',pending_local_changes:pendingLocal.length,pending_operations:pendingLocal,pending_sync_notice:pendingLocal.length?'Queued operations are included for audit only and are not replayed by restore.':'No pending local operations at backup time.',tables,record_counts};
   const checksum=await backupSha256(JSON.stringify(payload));
   payload.integrity={algorithm:'SHA-256',checksum_sha256:checksum};
   const json=JSON.stringify(payload,null,2),blob=new Blob([json],{type:'application/json'});
