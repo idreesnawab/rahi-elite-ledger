@@ -35,4 +35,10 @@ assert.match(migration, /revoke all on public\.backup_history from anon, authent
 assert.match(transferMigration, /public\.is_owner\(\)/, 'branch transfer restore must require the owner');
 assert.match(transferMigration, /revoke all on function public\.restore_v11_branch_transfer_record\(jsonb,uuid\) from public,anon/i, 'branch transfer restore must not be executable by anon or PUBLIC');
 
-console.log('Complete backup, checksum, branch validation, non-destructive restore and owner-only history checks passed.');
+
+assert.match(html, /cacheCoverage\(activeBranchId,names\)/, 'backup must verify cache completeness even when navigator.onLine is true but fetch falls back to IndexedDB');
+assert.match(html, /const allPending=window\.RahiOfflineDB\?await window\.RahiOfflineDB\.pending\(\):\[\]/, 'backup must inspect queued offline operations');
+assert.match(html, /m\.branch_id===activeBranchId\|\|Array\.isArray\(m\.branch_ids\)&&m\.branch_ids\.includes\(activeBranchId\)/, 'branch backup must exclude pending operations from other branches');
+assert.match(html, /Complete backup stopped: verified branch cache is missing/, 'incomplete local fallback must never be exported as a complete backup');
+
+console.log('Complete backup, checksum, branch validation, non-destructive restore, branch-scoped outbox export and cache completeness checks passed.');
