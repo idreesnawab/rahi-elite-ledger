@@ -946,8 +946,13 @@ function reportCurrencyOk(currency){const selected=$('reportCurrency').value;ret
 let reconciliationExportRows=[];
 function reconTable(headers,rows){return '<div class="tablewrap"><table><thead><tr>'+headers.map(h=>'<th>'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(v=>'<td>'+esc(v??'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';}
 function reconMoney(cur,n){return cur+' '+money(Number(n||0));}
-function runAccountingReconciliation(){
+async function runAccountingReconciliation(){
  if(!$('reconciliationTab'))return;
+ if(!navigator.onLine&&window.RahiOfflineDB?.cacheCoverage){
+  const required=['transactions','vouchers','invoices','customer_payments','customer_refunds','customers','supplier_ledger_summary'];
+  const coverage=await window.RahiOfflineDB.cacheCoverage(activeBranchId,required);
+  if(!coverage.complete){const missing=coverage.tables.filter(x=>x.complete!==true).map(x=>x.table);$('reconStatus').textContent='Offline reconciliation unavailable: complete cache missing for '+missing.join(', ')+'. Connect and refresh the branch first.';$('reconSummary').innerHTML='';$('reconProfit').innerHTML='';$('reconDoubleEntry').innerHTML='';$('reconCustomers').innerHTML='';$('reconSuppliers').innerHTML='';$('reconCashBank').innerHTML='';$('reconDuplicates').innerHTML='';reconciliationExportRows=[];return;}
+ }
  if(!$('reconFrom').value)$('reconFrom').value=monthStart();
  if(!$('reconTo').value)$('reconTo').value=today();
  const from=$('reconFrom').value,to=$('reconTo').value,sel=$('reconCurrency').value,curs=sel==='ALL'?['PKR','SAR','USD']:[sel];
@@ -997,8 +1002,8 @@ function runAccountingReconciliation(){
  $('reconStatus').textContent='Branch: '+(v11Branches.find(b=>b.id===activeBranchId)?.branch_name||'Active Branch')+' • Period: '+(from||'All dates')+' to '+(to||'Today')+' • Income/expense and duplicate candidates use this period. Customer, supplier and cash/bank balances are all-time. • Read-only check completed.';
  reconciliationExportRows=[['Check','Type','Record','Finding'],...issues.map(x=>['Double Entry',...x]),...dr.map(x=>['Possible Duplicate',...x.slice(1)])];
 }
-function exportReconciliationCsv(){if(!reconciliationExportRows.length)return message('Run reconciliation first.',true);const csv=reconciliationExportRows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n'),blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='RAHI_ELITE_RECONCILIATION_'+today()+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
-function printReconciliation(){runAccountingReconciliation();window.print();}
+async function exportReconciliationCsv(){await runAccountingReconciliation();if(!reconciliationExportRows.length)return message('Reconciliation is unavailable or has no verified data. Run it online or refresh the offline cache.',true);const csv=reconciliationExportRows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n'),blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='RAHI_ELITE_RECONCILIATION_'+today()+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+async function printReconciliation(){await runAccountingReconciliation();if(!reconciliationExportRows.length)return message('Reconciliation was not printed because its data cache is incomplete.',true);window.print();}
 
 function reportData(){return transactions.filter(t=>{const d=t.transaction_date||t.created_at,c=t.currency||'PKR';return t.category!=='Cash/Bank Transfer'&&t.category!=='Branch Transfer'&&!t.cashbook_transfer_id&&reportInRange(d)&&reportCurrencyOk(c);}).sort((a,b)=>String(b.transaction_date||b.created_at||'').localeCompare(String(a.transaction_date||a.created_at||'')));}
 function reportTable(headers,rows){reportExportRows=[headers,...rows];$('reportHead').innerHTML=headers.map(h=>'<th>'+esc(h)+'</th>').join('');$('reportRows').innerHTML=rows.map(row=>'<tr>'+row.map(v=>'<td>'+esc(v??'—')+'</td>').join('')+'</tr>').join('')||'<tr><td colspan="'+headers.length+'">No records found for this report and date range.</td></tr>';}
