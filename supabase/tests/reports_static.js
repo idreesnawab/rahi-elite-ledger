@@ -30,6 +30,7 @@ if(new Set(types).size!==9)throw new Error('Expected nine distinct report types'
 
 assert.match(html, /if\(window\.RahiOfflineDB\?\.cacheCoverage\)\{[\s\S]{0,500}const coverage=await window\.RahiOfflineDB\.cacheCoverage\(activeBranchId,required\)/, 'reports must verify cache completeness even when browser reports online but requests fell back to local data');
 assert.match(html, /async function printReports\(\)\{await renderReports\(\);if\(!reportExportRows\.length\)return message\(/, 'report printing must refuse an incomplete report regardless of navigator.onLine');
+assert.match(html, /async function runAccountingReconciliation\(\)\{[\s\S]{0,250}if\(window\.RahiOfflineDB\?\.cacheCoverage\)/, 'reconciliation must verify cached data even when navigator.onLine is true but network requests fall back locally');
 
 console.log('All nine report types, currency/date filters, transfer exclusions, CSV export and verified offline/online-fallback print checks passed.');
 
