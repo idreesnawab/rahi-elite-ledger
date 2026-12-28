@@ -43,6 +43,8 @@ const db=api.wrapClient(client);
  const supplierPayment=await db.rpc('pay_supplier_bill',{p_bill_id:bill.data.bill_id,p_amount:100,p_payment_date:'2026-12-28',p_request_id:'req-supplier-1'});
  assert.equal(supplierPayment.error,null);
  assert.equal((await api.all('supplier_bills')).find(x=>x.id===bill.data.bill_id).paid_amount,100);
+ const summary=(await api.all('supplier_ledger_summary')).find(x=>x.supplier_id==='s1'&&x.currency==='PKR');
+ assert.equal(summary.total_bills,400);assert.equal(summary.total_paid,100);assert.equal((await api.all('supplier_payment_statement')).length,2);
  const voucher=await db.rpc('create_v11_voucher',{p_branch_id:'b1',p_voucher_type:'Payment Voucher',p_voucher_date:'2026-12-28',p_amount:75,p_currency:'PKR',p_party_name:'Vendor',p_narration:'Offline voucher'});
  assert.equal(voucher.error,null);
  const cashTransfer=await db.rpc('create_cashbook_transfer',{p_branch_id:'b1',p_date:'2026-12-28',p_amount:25,p_currency:'PKR',p_from_type:'cash',p_to_type:'bank',p_to_name:'Bank A'});
