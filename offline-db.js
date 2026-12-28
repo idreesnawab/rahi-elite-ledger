@@ -40,7 +40,7 @@
    t.oncomplete=()=>resolve(value);t.onerror=()=>reject(t.error||new Error('Local transaction failed.'));t.onabort=()=>reject(t.error||new Error('Local transaction aborted.'));
   });
  }
- const keyRecord=(table,row)=>((table==='supplier_ledger_summary'||table==='supplier_payment_statement')?{...row,_local_key:row._local_key||[row.supplier_id,row.entry_id||row.entry_date,row.entry_type,row.bill_no].join('|')}:row);
+ const keyRecord=(table,row)=>table==='supplier_ledger_summary'?{...row,_local_key:row._local_key||[row.supplier_id,row.currency||'PKR'].join('|')}:table==='supplier_payment_statement'?{...row,_local_key:row._local_key||[row.supplier_id,row.entry_id||row.bill_id,row.entry_type,row.entry_date,row.debit||0,row.credit||0].join('|')}:row;
  async function all(table){if(!TABLES.includes(table))throw new Error('Unsupported local table: '+table);return runTx([table],'readonly',s=>request(s[table].getAll()));}
  async function putMany(table,rows){if(!TABLES.includes(table))throw new Error('Unsupported local table: '+table);return runTx([table],'readwrite',s=>{rows.forEach(r=>s[table].put(keyRecord(table,clone(r))));});}
  async function cacheRows(table,rows){
@@ -86,6 +86,21 @@
     const range=ops.find(o=>o.type==='range');if(range)rows=rows.slice(range.from,range.to+1);const limit=ops.find(o=>o.type==='limit');if(limit)rows=rows.slice(0,limit.count);
     return shape(rows,ops);
    }catch(e){return {data:null,error:{message:e.message||String(e)}};}
+  },
+  refreshSupplierViews:async()=>{
+   const [suppliers,bills,payments]=await Promise.all([all('suppliers'),all('supplier_bills'),all('supplier_payments')]);
+   const summaries=[],statement=[];
+   for(const supplier of suppliers){
+    const ownBills=bills.filter(b=>b.supplier_id===supplier.id),currencies=[...new Set(ownBills.map(b=>b.currency||'PKR'))];
+    if(!currencies.length)currencies.push('PKR');
+    for(const cur of currencies){const rows=ownBills.filter(b=>(b.currency||'PKR')===cur);summaries.push({_local_key:[supplier.id,cur].join('|'),supplier_id:supplier.id,supplier_name:supplier.name,phone:supplier.phone,service:supplier.service,currency:cur,total_bills:rows.reduce((n,b)=>n+Number(b.total_amount||0),0),total_paid:rows.reduce((n,b)=>n+Number(b.paid_amount||0),0),outstanding_balance:rows.reduce((n,b)=>n+Number(b.total_amount||0)-Number(b.paid_amount||0),0),total_bill_count:rows.length});}
+    for(const bill of ownBills)statement.push({_local_key:[supplier.id,bill.id,'BILL',bill.bill_date,bill.total_amount,0].join('|'),entry_id:bill.id,supplier_id:supplier.id,supplier_name:supplier.name,bill_id:bill.id,bill_no:bill.bill_no,entry_date:bill.bill_date,entry_type:'BILL',debit:Number(bill.total_amount||0),credit:0,currency:bill.currency||'PKR',notes:bill.notes||null});
+    for(const payment of payments.filter(p=>p.supplier_id===supplier.id)){const bill=ownBills.find(b=>b.id===payment.bill_id);if(bill)statement.push({_local_key:[supplier.id,payment.id,'PAYMENT',payment.payment_date,0,payment.amount].join('|'),entry_id:payment.id,supplier_id:supplier.id,supplier_name:supplier.name,bill_id:bill.id,bill_no:bill.bill_no,entry_date:payment.payment_date,entry_type:'PAYMENT',debit:0,credit:Number(payment.amount||0),currency:payment.currency||bill.currency||'PKR',notes:payment.notes||null});}
+   }
+   await api.clear('supplier_ledger_summary');await api.clear('supplier_payment_statement');
+   if(summaries.length)await api.putMany('supplier_ledger_summary',summaries);
+   if(statement.length)await api.putMany('supplier_payment_statement',statement);
+   return {summaries:summaries.length,statement:statement.length};
   },
   localRpc:async(name,args,client)=>{
    const fail=message=>({data:null,error:{message}});
@@ -140,7 +155,7 @@
      if(!can(supplier.branch_id,'supplier_bills','add'))throw new Error('Supplier bill permission required.');
      const amt=amount(a.p_amount),cur=currency(a.p_currency);
      const row={id,supplier_id:supplier.id,branch_id:supplier.branch_id,bill_no:String(a.p_bill_no||'').trim()||null,bill_type:'regular',bill_date:a.p_bill_date||today,total_amount:amt,paid_amount:0,currency:cur,status:'Pending',notes:a.p_notes||null,created_by:uid,created_at:now};
-     return commit([{table:'supplier_bills',row}],name,a,{success:true,bill_id:id,branch_id:supplier.branch_id});
+     const result=await commit([{table:'supplier_bills',row}],name,a,{success:true,bill_id:id,branch_id:supplier.branch_id});await api.refreshSupplierViews();return result;
     }
     if(name==='pay_supplier_bill'){
      const bill=(await all('supplier_bills')).find(x=>x.id===a.p_bill_id);if(!bill)throw new Error('Supplier bill not found.');
@@ -152,7 +167,7 @@
      const cur=currency(bill.currency),transaction=tx('Expense',amt,cur,a.p_payment_date,'Payment for supplier bill '+(bill.bill_no||bill.id),'Supplier Payment',bill.branch_id,{transfer_id:null});
      const payment={id:uuid(),supplier_id:bill.supplier_id,bill_id:bill.id,amount:amt,currency:cur,payment_date:a.p_payment_date||today,payment_method:a.p_payment_method||null,reference:a.p_reference||null,notes:a.p_notes||null,transaction_id:transaction.id,created_by:uid,idempotency_key:a.p_request_id,branch_id:bill.branch_id,created_at:now};
      const updated={...bill,paid_amount:Number(bill.paid_amount||0)+amt,status:Number(bill.paid_amount||0)+amt>=Number(bill.total_amount)?'Paid':'Partial'};
-     return commit([{table:'transactions',row:transaction},{table:'supplier_payments',row:payment},{table:'supplier_bills',row:updated}],name,a,{payment_id:payment.id,transaction_id:transaction.id,duplicate:false});
+     const result=await commit([{table:'transactions',row:transaction},{table:'supplier_payments',row:payment},{table:'supplier_bills',row:updated}],name,a,{payment_id:payment.id,transaction_id:transaction.id,duplicate:false});await api.refreshSupplierViews();return result;
     }
     if(name==='receive_customer_payment'){
      if(!a.p_request_id)throw new Error('Payment request ID required.');
