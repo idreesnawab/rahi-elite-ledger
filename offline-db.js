@@ -1,7 +1,7 @@
 /* RAHI ELITE V11 — IndexedDB local data layer (Phase 2)
- * Local CRUD is optimistic and every write is queued for later sync.
- * RPCs with accounting side effects are deliberately blocked until their
- * matching local transaction handlers are implemented; no fake success.
+ * Branch-scoped CRUD and accounting workflows run locally while offline.
+ * Local changes are durable in IndexedDB and explicitly marked pending sync.
+ * Internet-dependent delivery and cross-device synchronization remain online-only.
  */
 (function(){
  'use strict';
