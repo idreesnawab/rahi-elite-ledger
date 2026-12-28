@@ -102,7 +102,7 @@
    if(o.type==='match')return Object.entries(o.value||{}).every(([k,v])=>compareFilter(row,k,'eq',v));
    if(o.type==='filter')return compareFilter(row,o.column,o.operator,o.value);
    if(o.type==='in')return (o.values||[]).includes(row[o.column]);
-   if(o.type==='or'){const clauses=o.expression.split(',').map(x=>x.trim());return clauses.some(clause=>{const m=clause.match(/^([\\w]+)\\.(eq|neq|gt|gte|lt|lte|is)\\.(.*)$/);return m&&compareFilter(row,m[1],m[2],m[3]);});}
+   if(o.type==='or'){const clauses=o.expression.split(',').map(x=>x.trim());return clauses.some(clause=>{const m=clause.match(/^([\w]+)\.(eq|neq|gt|gte|lt|lte|is)\.(.*)$/);return m&&compareFilter(row,m[1],m[2],m[3]);});}
    return true;
   });
  }
