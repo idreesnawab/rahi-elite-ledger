@@ -96,9 +96,15 @@ jobs:
             --pinentry-mode loopback --passphrase "$BACKUP_ENCRYPTION_PASSPHRASE" \
             --output "rahi-supabase-backup-${GITHUB_RUN_ID}.tar.gz.gpg"
           test -s "rahi-supabase-backup-${GITHUB_RUN_ID}.tar.gz.gpg"
+          VERIFY_DIR="$(mktemp -d)"
           gpg --batch --yes --decrypt --pinentry-mode loopback \
             --passphrase "$BACKUP_ENCRYPTION_PASSPHRASE" \
-            "rahi-supabase-backup-${GITHUB_RUN_ID}.tar.gz.gpg" | tar -tzf - >/dev/null
+            "rahi-supabase-backup-${GITHUB_RUN_ID}.tar.gz.gpg" | tar -xzf - -C "$VERIFY_DIR"
+          (cd "$VERIFY_DIR" && sha256sum --check SHA256SUMS)
+          test -s "$VERIFY_DIR/roles.sql"
+          test -s "$VERIFY_DIR/schema.sql"
+          test -s "$VERIFY_DIR/data.sql"
+          rm -rf "$VERIFY_DIR"
       - name: Upload encrypted backup artifact
         uses: actions/upload-artifact@v4
         with:
