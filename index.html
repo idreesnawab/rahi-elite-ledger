@@ -282,7 +282,7 @@ async function initOfflineFoundation(){
   const info=await window.RahiOfflineDB.ready();
   rahiLocalDbReady=true;
   if('serviceWorker' in navigator){
-   try{await navigator.serviceWorker.register('./service-worker.js');}
+   try{await navigator.serviceWorker.register('./service-worker.js');await navigator.serviceWorker.ready;}
    catch(swError){if(status){status.className='offline-status warn';status.textContent='Local database ready • Offline app cache could not register: '+swError.message;}return;}
   }
   if(status){status.className='offline-status ready';status.textContent='Offline foundation ready • Local database initialized'+('serviceWorker' in navigator?' • App cache enabled':'');}
