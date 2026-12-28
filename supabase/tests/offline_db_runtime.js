@@ -30,6 +30,8 @@ const db=api.wrapClient(client);
  assert.equal(filtered.data.length,1);
  const inserted=await db.from('customers').insert({name:'CRUD Test',branch_id:'b1'}).select('*');
  assert.equal(inserted.error,null);assert.equal(inserted.data.length,1);
+ const insertQueue=(await api.pending()).find(x=>x.kind==='table_mutation'&&x.table==='customers'&&x.operation==='insert');
+ assert.equal(insertQueue.payload[0].id,inserted.data[0].id,'queued insert must preserve the locally assigned ID');
  const changed=await db.from('customers').update({name:'CRUD Updated'}).eq('id',inserted.data[0].id).select('*');
  assert.equal(changed.error,null);assert.equal(changed.data[0].name,'CRUD Updated');
  const deleted=await db.from('customers').delete().eq('id',inserted.data[0].id).select('*');
