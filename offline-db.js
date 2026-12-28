@@ -5,7 +5,7 @@
  */
 (function(){
  'use strict';
- const DB_NAME='rahi-elite-ledger-local', DB_VERSION=2;
+ const DB_NAME='rahi-elite-ledger-local', DB_VERSION=3;
  const TABLES=['profiles','branches','branch_memberships','branch_member_permissions','customers','transactions','bookings','suppliers','invoices','customer_payments','customer_refunds','vouchers','supplier_bills','supplier_payments','cashbook_transfers','currency_exchange_rates','tickets','visas','umrah_groups','umrah_cases','umrah_pilgrims','umrah_arrangements','branch_transfers','backup_history','supplier_ledger_summary','supplier_payment_statement'];
  const STORES=[...TABLES,'outbox','sync_meta'];
  let dbPromise;
@@ -43,11 +43,18 @@
  const keyRecord=(table,row)=>((table==='supplier_ledger_summary'||table==='supplier_payment_statement')?{...row,_local_key:row._local_key||[row.supplier_id,row.entry_id||row.entry_date,row.entry_type,row.bill_no].join('|')}:row);
  async function all(table){if(!TABLES.includes(table))throw new Error('Unsupported local table: '+table);return runTx([table],'readonly',s=>request(s[table].getAll()));}
  async function putMany(table,rows){if(!TABLES.includes(table))throw new Error('Unsupported local table: '+table);return runTx([table],'readwrite',s=>{rows.forEach(r=>s[table].put(keyRecord(table,clone(r))));});}
+ async function cacheRows(table,rows){
+  if(!TABLES.includes(table)||!rows?.length)return;
+  const existing=await all(table),keyOf=r=>(table==='supplier_ledger_summary'||table==='supplier_payment_statement')?keyRecord(table,r)._local_key:r.id;
+  const map=new Map(existing.map(r=>[keyOf(r),r]));
+  for(const incoming of rows){const key=keyOf(incoming);if(key==null)continue;map.set(key,{...(map.get(key)||{}),...clone(incoming)});}
+  await putMany(table,[...map.values()]);
+ }
  async function enqueue(item){const row={...clone(item),mutation_id:item.mutation_id||('local-'+uuid()),status:'pending',created_at:item.created_at||new Date().toISOString(),attempts:0};await runTx(['outbox'],'readwrite',s=>request(s.outbox.put(row)));return row;}
  const api={
   version:DB_VERSION,tables:TABLES.slice(),
   ready:async()=>{const d=await open();return {name:DB_NAME,version:d.version,stores:Array.from(d.objectStoreNames)};},
-  all,put:async(table,row)=>putMany(table,[row]),putMany,
+  all,put:async(table,row)=>putMany(table,[row]),putMany,cacheRows,
   remove:async(table,id)=>runTx([table],'readwrite',s=>request(s[table].delete(id))),
   clear:async(table)=>runTx([table],'readwrite',s=>request(s[table].clear())),
   enqueue,
@@ -76,7 +83,7 @@
     }
     let rows=await all(table);rows=rows.filter(row=>matches(row,ops));
     const order=ops.filter(o=>o.type==='order');for(let i=order.length-1;i>=0;i--){const o=order[i];rows.sort((a,b)=>{const av=a[o.column],bv=b[o.column];const cmp=av==null?(bv==null?0:-1):bv==null?1:(String(av).localeCompare(String(bv),undefined,{numeric:true}));return o.ascending?cmp:-cmp;});}
-    const limit=ops.find(o=>o.type==='limit');if(limit)rows=rows.slice(0,limit.count);
+    const range=ops.find(o=>o.type==='range');if(range)rows=rows.slice(range.from,range.to+1);const limit=ops.find(o=>o.type==='limit');if(limit)rows=rows.slice(0,limit.count);
     return shape(rows,ops);
    }catch(e){return {data:null,error:{message:e.message||String(e)}};}
   },
@@ -104,7 +111,7 @@
    then(resolve,reject){
     if(!navigator.onLine)return api.query(table,ops).then(resolve,reject);
     return Promise.resolve(query).then(async result=>{
-     if(!result.error&&selected&&selected.includes('*')&&result.data)try{await putMany(table,Array.isArray(result.data)?result.data:[result.data]);}catch(e){console.warn('Local cache write failed',table,e);}
+     if(!result.error&&result.data)try{await cacheRows(table,Array.isArray(result.data)?result.data:[result.data]);}catch(e){console.warn('Local cache write failed',table,e);}
      return result;
     }).then(resolve,reject);
    }
