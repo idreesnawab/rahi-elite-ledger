@@ -27,7 +27,11 @@ for(const needle of [
 ])if(!script.includes(needle))throw new Error('Report rule missing: '+needle);
 const types=[...html.matchAll(/<option value="(daily|monthly|yearly|sales|expense|pnl|customer|supplier|refund)">/g)].map(x=>x[1]);
 if(new Set(types).size!==9)throw new Error('Expected nine distinct report types');
-console.log('All nine report types, currency/date filters, transfer exclusions and CSV export checks passed.');
+
+assert.match(html, /if\(window\.RahiOfflineDB\?\.cacheCoverage\)\{[\s\S]{0,500}const coverage=await window\.RahiOfflineDB\.cacheCoverage\(activeBranchId,required\)/, 'reports must verify cache completeness even when browser reports online but requests fell back to local data');
+assert.match(html, /async function printReports\(\)\{await renderReports\(\);if\(!reportExportRows\.length\)return message\(/, 'report printing must refuse an incomplete report regardless of navigator.onLine');
+
+console.log('All nine report types, currency/date filters, transfer exclusions, CSV export and verified offline/online-fallback print checks passed.');
 
 const reconciliationChecks=[
   ['Accounting Reconciliation navigation','data-tab="reconciliation"'],
