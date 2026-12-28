@@ -2,6 +2,7 @@
 const fs=require('fs');
 const source=fs.readFileSync('offline-db.js','utf8');
 const app=fs.readFileSync('index.html','utf8');
+const serviceWorker=fs.readFileSync('service-worker.js','utf8');
 const required=[
  "DB_VERSION=3",
  "function scopeRows(table,rows,ctx)",
@@ -26,5 +27,6 @@ const rpcHandlers=[
 for(const name of rpcHandlers)if(!source.includes("name==='"+name+"'")&&!source.includes("includes(name)"))throw new Error('Offline accounting RPC handler missing: '+name);
 if(!source.includes("kind:'rpc'")||!source.includes("status:'pending'"))throw new Error('Offline RPC durable queue missing.');
 if(!source.includes("client.auth.getSession()"))throw new Error('Offline session guard missing.');
+if(!serviceWorker.includes('rahi-elite-v11-shell-v4'))throw new Error('Offline shell cache version was not refreshed.');
 for(const token of ['First-time login needs internet.','Pending changes remain saved locally and have not been uploaded.','not uploaded yet.'])if(!app.includes(token))throw new Error('Offline UI safeguard missing: '+token);
 console.log('Offline DB static safeguards, branch permissions, accounting RPC coverage and offline UI messaging passed.');
