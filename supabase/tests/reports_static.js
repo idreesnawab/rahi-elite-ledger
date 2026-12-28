@@ -1,4 +1,5 @@
 const fs=require('fs');
+const assert=require('node:assert/strict');
 const html=fs.readFileSync('index.html','utf8');
 const script=(html.match(/<script>([\s\S]*?)<\/script>\s*<\/body>/i)||[])[1];
 if(!script)throw new Error('Application script not found');
