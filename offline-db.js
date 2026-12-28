@@ -66,7 +66,11 @@
    if(m.kind==='table_mutation')return m.table===table&&(!scopeBranch||m.branch_id===scopeBranch);
    return Array.isArray(m.tables)&&m.tables.includes(table)&&(!scopeBranch||m.branch_ids?.includes(scopeBranch));
   });
-  if(dirty)await cacheRows(table,rows);
+  if(dirty){
+   await cacheRows(table,rows);
+   const pendingDeletes=pending.filter(m=>m.kind==='table_mutation'&&m.table===table&&m.operation==='delete'&&(!scopeBranch||m.branch_id===scopeBranch)).flatMap(m=>m.record_ids||[]);
+   for(const id of pendingDeletes)await api.remove(table,id);
+  }
   else if(branchScoped){const existing=await all(table),outside=existing.filter(row=>row.branch_id!==branchFilter.value);await replaceAll(table,[...outside,...rows]);}
   else if(full)await replaceAll(table,rows);
   else await cacheRows(table,rows);
