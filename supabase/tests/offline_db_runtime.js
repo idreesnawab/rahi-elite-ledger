@@ -74,7 +74,7 @@ const db=api.wrapClient(client);
  await api.put('suppliers',{id:'s2',name:'Other Branch Supplier',branch_id:'b2'});
  await api.put('profiles',{id:'owner-1',role:'staff'});
  await api.put('branch_memberships',{id:'m1',user_id:'owner-1',branch_id:'b1',role:'staff',is_active:true});
- await api.put('branch_member_permissions',{id:'permission-existing',user_id:'owner-1',branch_id:'b1',permissions:{cashbook:{add:false}}});
+ await api.put('branch_member_permissions',{id:'permission-existing',user_id:'owner-1',branch_id:'b1',permissions:{cashbook:{add:false},suppliers:{view:true}}});
  const scopedSuppliers=await db.from('suppliers').select('*');
  assert.equal(scopedSuppliers.data.length,1,'staff must only read assigned branch suppliers');
  const beforeDenied=(await api.all('transactions')).length;
