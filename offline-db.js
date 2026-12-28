@@ -62,7 +62,7 @@
  const api={
   version:DB_VERSION,tables:TABLES.slice(),
   ready:async()=>{const d=await open();return {name:DB_NAME,version:d.version,stores:Array.from(d.objectStoreNames)};},
-  all,put:async(table,row)=>putMany(table,[row]),putMany,cacheRows,
+  all,put:async(table,row)=>putMany(table,[row]),putMany,cacheRows,cacheOnlineRows,
   remove:async(table,id)=>runTx([table],'readwrite',s=>request(s[table].delete(id))),
   clear:async(table)=>runTx([table],'readwrite',s=>request(s[table].clear())),
   enqueue,
