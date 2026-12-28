@@ -83,10 +83,18 @@ jobs:
               --exclude-schema=auth --exclude-schema=storage --exclude-schema=extensions \
               --exclude-schema=graphql --exclude-schema=graphql_public --exclude-schema=realtime \
               --exclude-schema=supabase_migrations --exclude-schema=vault --exclude-extension=supabase_vault > /backup/data.sql
+            # Auth account records and password hashes are sensitive; include them
+            # only inside the same AES-256 encrypted archive. Sessions are not
+            # exported because users should re-authenticate after disaster recovery.
+            pg_dump --dbname="$DB_URL" --no-owner --no-privileges --data-only \
+              --table=auth.users --table=auth.identities > /backup/auth-data.sql
           '
           test -s backup/roles.sql
           test -s backup/schema.sql
           test -s backup/data.sql
+          test -s backup/auth-data.sql
+          grep -q '^COPY auth.users ' backup/auth-data.sql
+          grep -q '^COPY auth.identities ' backup/auth-data.sql
           (cd backup && sha256sum *.sql > SHA256SUMS && sha256sum --check SHA256SUMS)
       - name: Encrypt backup archive before it leaves the runner
         shell: bash
