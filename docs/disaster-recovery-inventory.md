@@ -47,6 +47,7 @@ Last verified: 2026-12-28 (UTC)
   - `supabase_vault 0.3.1` in `vault`
   - `uuid-ossp 1.1` in `extensions`
 - Active Edge Function observed: `v11-create-team-member`, version 2, JWT verification enabled.
+- Its deployed source has now been copied into the repository at `supabase/functions/v11-create-team-member/index.ts` (source backup only; no redeployment was performed).
 - Supabase migration history is present and was enumerated through the Supabase project tooling during this audit.
 
 ## Recovery gaps / items not exported
@@ -54,7 +55,10 @@ Last verified: 2026-12-28 (UTC)
 - A safe, supported Auth export/import path and project-level Auth configuration export still need to be established before claiming Auth disaster recovery.
 - Supabase Vault contents, project secrets, API keys, custom domains, platform-level settings, and Edge Function deployment secrets are not in the encrypted SQL artifact.
 - Storage binaries are currently absent (0 buckets / 0 objects), but require separate backup if Storage is used later.
-- Latest Supabase security check (2026-12-28): no critical security findings; warnings remain, including leaked-password protection disabled and 20 authenticated-callable SECURITY DEFINER functions. These require a separate reviewed security remediation; changing them blindly could break app workflows.
+- Latest Supabase security check (2026-12-28): no critical findings; performance and health checks reported no warnings.
+- Direct SQL security audit (2026-12-28): 0 public tables without RLS; 0 RLS tables without policies; 0 public tables granting SELECT to `anon`; 0 public SECURITY DEFINER functions executable by `anon`; 0 public SECURITY DEFINER functions without a fixed `search_path`.
+- Supabase linter reports 20 SECURITY DEFINER functions executable by `authenticated`. These are used by the app's authenticated RPC and permission helpers; source inspection found authentication/branch-permission checks in the RPCs, with `v11_can_manage_branch` delegating to owner/manager helpers. Do not revoke these grants wholesale: that could disable legitimate ledger functions. A targeted per-function authorization test suite is still needed.
+- Supabase Auth leaked-password protection is disabled. This is a project-level Auth setting, not a SQL setting; the available project/database interface does not expose a safe control to enable it. It remains an explicit configuration gap.
 - Supabase Free plan has no native point-in-time recovery guarantee equivalent to a paid PITR plan. This workflow is an independent logical backup, not a Supabase-managed full-project snapshot.
 
 ## Safe handling
