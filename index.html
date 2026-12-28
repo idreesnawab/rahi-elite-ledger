@@ -690,8 +690,11 @@ function printVoucher(id){
   const sigW=48;[['Prepared By',margin],['Checked By',margin+sigW+13],['Authorized Signature',margin+2*(sigW+13)]].forEach(([label,x])=>{doc.line(x,y,x+sigW,y);doc.setTextColor(...muted);doc.setFontSize(8);doc.text(label,x+sigW/2,y+6,{align:'center'});});
   doc.setTextColor(...muted);doc.setFontSize(8);doc.text(String(branch?.branch_name||'RAHI ELITE'),pageW/2,287,{align:'center'});
   const fileName=String(v.voucher_no||'RAHI-ELITE-Voucher').replace(/[^a-z0-9_-]/gi,'_')+'.pdf';
-  const pdfBlob=doc.output('blob');
-  if(!(pdfBlob instanceof Blob)||pdfBlob.type!=='application/pdf')throw new Error('PDF generation did not return an application/pdf file.');
+  const pdfBytes=doc.output('arraybuffer');
+  const pdfSignature=String.fromCharCode(...new Uint8Array(pdfBytes.slice(0,5)));
+  if(pdfSignature!=='%PDF-')throw new Error('Generated file failed PDF signature validation.');
+  const pdfBlob=new Blob([pdfBytes],{type:'application/pdf'});
+  if(pdfBlob.type!=='application/pdf')throw new Error('PDF MIME type validation failed.');
   const pdfUrl=URL.createObjectURL(pdfBlob);
   // Trigger a named download directly from the same page as the user's click.
   const downloadLink=document.createElement('a');
@@ -709,10 +712,10 @@ function printVoucher(id){
   const closeButton=document.createElement('button');closeButton.type='button';closeButton.textContent='Close';closeButton.style.cssText='background:#fff;color:#10233f;border:0;border-radius:7px;padding:10px 14px;font-weight:bold';
   closeButton.addEventListener('click',()=>{dialog.remove();URL.revokeObjectURL(pdfUrl);});
   actions.append(saveButton,closeButton);toolbar.append(heading,actions);
-  const status=document.createElement('div');status.textContent='PDF generated successfully. Download or print your voucher.';status.style.cssText='background:#fff;color:#10233f;text-align:center;padding:9px;font:13px Arial';
+  const status=document.createElement('div');status.textContent='PDF verified successfully: application/pdf • %PDF signature. Download or print your voucher.';status.style.cssText='background:#fff;color:#10233f;text-align:center;padding:9px;font:13px Arial';
   const frame=document.createElement('iframe');frame.title='Voucher PDF preview';frame.src=pdfUrl;frame.style.cssText='width:100%;flex:1;min-height:0;border:0;background:#fff;border-radius:0 0 10px 10px';
   dialog.append(toolbar,status,frame);document.body.appendChild(dialog);
-  message('Voucher PDF generated. Download started and preview opened.');
+  message('PDF verified: application/pdf and %PDF signature. Download started and preview opened.');
 }catch(err){
   if(viewer&&!viewer.closed)viewer.document.body.innerHTML='<p style="padding:20px">PDF could not be prepared: '+String(err?.message||err)+'</p>';
   message('PDF could not be opened: '+(err?.message||err),true);
