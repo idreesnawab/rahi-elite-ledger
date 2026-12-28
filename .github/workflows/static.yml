@@ -112,3 +112,5 @@ jobs:
 # Redeploy: correct generated blob URL binding and use a consistent inline SVG invoice icon.
 
 # Redeploy V11 with direct PDF download from the app window plus preview.
+
+# Redeploy V11 after synchronous voucher PDF download and embedded PDF preview fix.
