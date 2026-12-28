@@ -118,3 +118,5 @@ jobs:
 # Redeploy V11 with explicit PDF download filename on the preview link.
 
 # Redeploy V11 using jsPDF native save for reliable voucher download filename.
+
+# Redeploy V11 with click-triggered voucher PDF download and explicit filename.
