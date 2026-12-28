@@ -59,6 +59,47 @@
   await api.clear(table);if(rows.length)await putMany(table,rows);
  }
  async function enqueue(item){const row={...clone(item),mutation_id:item.mutation_id||('local-'+uuid()),status:'pending',created_at:item.created_at||new Date().toISOString(),attempts:0};await runTx(['outbox'],'readwrite',s=>request(s.outbox.put(row)));try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}return row;}
+ const TABLE_MODULE={customers:'customers',transactions:'transactions',bookings:'bookings',suppliers:'suppliers',invoices:'invoices',customer_payments:'customer_payments',customer_refunds:'customer_refunds',vouchers:'vouchers',supplier_bills:'supplier_bills',supplier_payments:'supplier_payments',cashbook_transfers:'cashbook',currency_exchange_rates:'currency_rates',tickets:'tickets',visas:'visas',umrah_groups:'umrah_cases',umrah_cases:'umrah_cases',umrah_pilgrims:'umrah_cases',umrah_arrangements:'umrah_cases'};
+ async function localContext(client){
+  const auth=await client?.auth?.getSession?.(),user=auth?.data?.session?.user;if(!user?.id)return null;
+  const [profiles,memberships,permissionRows,branches]=await Promise.all([all('profiles'),all('branch_memberships'),all('branch_member_permissions'),all('branches')]);
+  const uid=user.id,profile=profiles.find(x=>x.id===uid)||{},owner=String(profile.role||'').toLowerCase()==='owner';
+  const membershipFor=branch=>memberships.find(x=>x.user_id===uid&&x.branch_id===branch&&x.is_active!==false);
+  const roleFor=branch=>owner?'owner':String(membershipFor(branch)?.role||'staff').toLowerCase();
+  const can=(branch,module,action)=>{
+   if(owner)return true;
+   if(!membershipFor(branch))return false;
+   const custom=permissionRows.find(x=>x.branch_id===branch&&x.user_id===uid)?.permissions?.[module]?.[action];
+   if(typeof custom==='boolean')return custom;
+   if(roleFor(branch)==='manager')return true;
+   return ['customers','bookings','tickets','visas','umrah_cases'].includes(module)&&['view','add','edit'].includes(action);
+  };
+  return {uid,profile,owner,memberships,permissionRows,branches,roleFor,can,allowed:new Set(owner?branches.map(x=>x.id):memberships.filter(x=>x.is_active!==false).map(x=>x.branch_id))};
+ }
+ function scopeRows(table,rows,ctx){
+  if(ctx.owner)return rows;
+  if(table==='profiles')return rows.filter(x=>x.id===ctx.uid);
+  if(table==='branches')return rows.filter(x=>ctx.allowed.has(x.id));
+  if(table==='branch_memberships')return rows.filter(x=>x.user_id===ctx.uid);
+  if(table==='branch_member_permissions')return rows.filter(x=>x.user_id===ctx.uid&&ctx.allowed.has(x.branch_id));
+  if(table==='backup_history')return [];
+  if(table==='branch_transfers')return rows.filter(x=>ctx.allowed.has(x.from_branch_id)||ctx.allowed.has(x.to_branch_id));
+  if(table==='supplier_ledger_summary'||table==='supplier_payment_statement'){
+   return rows.filter(x=>ctx.allowed.has((ctx.suppliers||new Set()).has(x.supplier_id)?x.branch_id:x.branch_id)||true).filter(x=>ctx.supplierIds?.has(x.supplier_id));
+  }
+  return rows.filter(x=>x.branch_id&&ctx.allowed.has(x.branch_id));
+ }
+ function assertLocalWrite(table,operation,row,ctx,isExisting=false){
+  if(['supplier_ledger_summary','supplier_payment_statement'].includes(table))throw new Error('Ledger summary views are read-only.');
+  if(table==='profiles'||table==='branches'||table==='branch_memberships'||table==='branch_member_permissions')if(!ctx.owner)throw new Error('Only the owner can change workspace and team settings offline.');
+  if(table==='backup_history'){if(!ctx.owner||operation!=='insert'&&operation!=='upsert')throw new Error('Backup history is owner-only and append-only.');return;}
+  if(table==='branch_transfers'){if(!ctx.owner)throw new Error('Branch transfer records can only be changed through the authorized transfer workflow.');return;}
+  if(['profiles','branches','branch_memberships','branch_member_permissions'].includes(table))return;
+  const module=TABLE_MODULE[table],branch=row?.branch_id;
+  if(!module||!branch)throw new Error('Offline permission could not be verified for this record. No changes were made.');
+  const action=operation==='delete'?'delete':operation==='update'||(operation==='upsert'&&isExisting)?'edit':'add';
+  if(!ctx.can(branch,module,action))throw new Error('You do not have '+action+' permission for '+module+' in this branch. No changes were made.');
+ }
  const api={
   version:DB_VERSION,tables:TABLES.slice(),
   ready:async()=>{const d=await open();return {name:DB_NAME,version:d.version,stores:Array.from(d.objectStoreNames)};},
@@ -71,25 +112,28 @@
   setMeta:async(key,value)=>runTx(['sync_meta'],'readwrite',s=>request(s.sync_meta.put({key,value,updated_at:new Date().toISOString()}))),
   getMeta:async(key)=>runTx(['sync_meta'],'readonly',s=>request(s.sync_meta.get(key))),
   exportLocal:async()=>{const tables={};for(const name of TABLES)tables[name]=await all(name);return {app:'RAHI ELITE LEDGER',local_schema_version:DB_VERSION,exported_at:new Date().toISOString(),tables,outbox:await api.pending()};},
-  query:async(table,ops)=>{
+  query:async(table,ops,client)=>{
    if(!TABLES.includes(table))return {data:null,error:{message:'This module has no local store: '+table}};
    const write=ops.find(o=>['insert','upsert','update','delete'].includes(o.type));
    try{
+    const ctx=await localContext(client);if(!ctx)return {data:null,error:{message:'Offline access requires a previously authenticated session.'}};
+    if(!ctx.owner){const suppliers=await all('suppliers');ctx.supplierIds=new Set(suppliers.filter(x=>ctx.allowed.has(x.branch_id)).map(x=>x.id));}
     if(write){
      let changed=[];
      if(write.type==='insert'||write.type==='upsert'){
       const incoming=Array.isArray(write.value)?write.value:[write.value],existing=await all(table),map=new Map(existing.map(x=>[x.id,x])),conflict=(write.options?.onConflict||'id').split(',').map(x=>x.trim()).filter(Boolean);
-      const rows=incoming.map(input=>{const prior=write.type==='upsert'?existing.find(row=>conflict.every(col=>String(row[col]??'')===String(input[col]??''))):null;const id=input.id||prior?.id||uuid();return {...(prior||{}),...clone(input),id,created_at:input.created_at||prior?.created_at||new Date().toISOString(),updated_at:new Date().toISOString()};});
+      const rows=incoming.map(input=>{const prior=write.type==='upsert'?existing.find(row=>conflict.every(col=>String(row[col]??'')===String(input[col]??''))):null;const id=input.id||prior?.id||uuid(),row={...(prior||{}),...clone(input),id,created_at:input.created_at||prior?.created_at||new Date().toISOString(),updated_at:new Date().toISOString()};assertLocalWrite(table,write.type,row,ctx,!!prior);return row;});
       rows.forEach(x=>map.set(x.id,{...(map.get(x.id)||{}),...x}));await putMany(table,rows);changed=rows;
      }else{
-      const existing=await all(table),matched=existing.filter(row=>matches(row,ops));
+      const existing=scopeRows(table,await all(table),ctx),matched=existing.filter(row=>matches(row,ops));
+      matched.forEach(row=>assertLocalWrite(table,write.type,row,ctx,true));
       if(write.type==='update'){changed=matched.map(row=>({...row,...clone(write.value),updated_at:new Date().toISOString()}));await putMany(table,changed);}
       else{changed=matched;for(const row of matched)await api.remove(table,row.id||row._local_key);}
      }
      await enqueue({kind:'table_mutation',table,operation:write.type,payload:clone(write.value),options:clone(write.options||{}),filters:ops.filter(o=>['eq','neq','gt','gte','lt','lte','is','not','match','in','or','filter'].includes(o.type)),branch_id:changed[0]?.branch_id||null});
      return shape(changed,ops);
     }
-    let rows=await all(table);rows=rows.filter(row=>matches(row,ops));
+    let rows=scopeRows(table,await all(table),ctx);rows=rows.filter(row=>matches(row,ops));
     const order=ops.filter(o=>o.type==='order');for(let i=order.length-1;i>=0;i--){const o=order[i];rows.sort((a,b)=>{const av=a[o.column],bv=b[o.column];const cmp=av==null?(bv==null?0:-1):bv==null?1:(String(av).localeCompare(String(bv),undefined,{numeric:true}));return o.ascending?cmp:-cmp;});}
     const range=ops.find(o=>o.type==='range');if(range)rows=rows.slice(range.from,range.to+1);const limit=ops.find(o=>o.type==='limit');if(limit)rows=rows.slice(0,limit.count);
     return shape(rows,ops);
@@ -243,7 +287,7 @@
    }catch(e){return {data:null,error:{message:e?.message||String(e)}};}
   },
   wrapClient(client){
-   const from=table=>makeQuery(client.from(table),table,[]);
+   const from=table=>makeQuery(client.from(table),table,[],client);
    return new Proxy(client,{get(target,prop){if(prop==='from')return from;if(prop==='rpc')return (...args)=>{if(!navigator.onLine)return api.localRpc(args[0],args[1],target);return target.rpc(...args);};return Reflect.get(target,prop,target);}});
   }
  };
@@ -266,11 +310,11 @@
   if(single||maybe){if(!rows.length&&maybe)return {data:null,error:null};if(!rows.length)return {data:null,error:{message:'No rows found'}};if(rows.length>1)return {data:null,error:{message:'Multiple rows found'}};return {data:rows[0],error:null};}
   return {data:rows,error:null};
  }
- function makeQuery(real,table,ops){
+ function makeQuery(real,table,ops,client){
   let query=real,selected='*',write=null;
   const chain={
    then(resolve,reject){
-    if(!navigator.onLine)return api.query(table,ops).then(resolve,reject);
+    if(!navigator.onLine)return api.query(table,ops,client).then(resolve,reject);
     return Promise.resolve(query).then(async result=>{
      if(!result.error&&result.data)try{await cacheOnlineRows(table,Array.isArray(result.data)?result.data:[result.data],ops);}catch(e){console.warn('Local cache write failed',table,e);}
      return result;
