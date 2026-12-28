@@ -16,7 +16,8 @@ function queryStub(){
 const client={auth:{getSession:async()=>({data:{session:{user:{id:'owner-1'}}}})},from:()=>queryStub(),rpc:()=>Promise.resolve({data:null,error:null})};
 const db=api.wrapClient(client);
 (async()=>{
- await api.ready();
+ const ready=await api.ready();
+ for(const table of api.tables)assert.ok(ready.stores.includes(table),'offline store missing for '+table);
  await api.putMany('profiles',[{id:'owner-1',role:'owner'}]);
  await api.putMany('branches',[{id:'b1',is_active:true},{id:'b2',is_active:true}]);
  await api.putMany('customers',[{id:'c1',name:'Offline Customer',branch_id:'b1'}]);
