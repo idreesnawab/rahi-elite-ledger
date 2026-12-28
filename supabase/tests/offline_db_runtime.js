@@ -4,7 +4,6 @@ const fs=require('node:fs');
 require('fake-indexeddb/auto');
 global.window=global;
 global.navigator={onLine:false};
-global.crypto=require('node:crypto').webcrypto;
 global.dispatchEvent=()=>true;
 global.addEventListener=()=>{};
 eval(fs.readFileSync('offline-db.js','utf8'));
