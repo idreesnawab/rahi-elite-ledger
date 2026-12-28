@@ -152,9 +152,7 @@
     for(const bill of ownBills)statement.push({_local_key:[supplier.id,bill.id,'BILL',bill.bill_date,bill.total_amount,0].join('|'),entry_id:bill.id,supplier_id:supplier.id,supplier_name:supplier.name,bill_id:bill.id,bill_no:bill.bill_no,entry_date:bill.bill_date,entry_type:'BILL',debit:Number(bill.total_amount||0),credit:0,currency:bill.currency||'PKR',notes:bill.notes||null});
     for(const payment of payments.filter(p=>p.supplier_id===supplier.id)){const bill=ownBills.find(b=>b.id===payment.bill_id);if(bill)statement.push({_local_key:[supplier.id,payment.id,'PAYMENT',payment.payment_date,0,payment.amount].join('|'),entry_id:payment.id,supplier_id:supplier.id,supplier_name:supplier.name,bill_id:bill.id,bill_no:bill.bill_no,entry_date:payment.payment_date,entry_type:'PAYMENT',debit:0,credit:Number(payment.amount||0),currency:payment.currency||bill.currency||'PKR',notes:payment.notes||null});}
    }
-   await api.clear('supplier_ledger_summary');await api.clear('supplier_payment_statement');
-   if(summaries.length)await api.putMany('supplier_ledger_summary',summaries);
-   if(statement.length)await api.putMany('supplier_payment_statement',statement);
+   await api.replaceAll('supplier_ledger_summary',summaries);await api.replaceAll('supplier_payment_statement',statement);
    return {summaries:summaries.length,statement:statement.length};
   },
   localRpc:async(name,args,client)=>{
