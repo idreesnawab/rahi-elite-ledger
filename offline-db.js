@@ -85,7 +85,7 @@
   if(table==='backup_history')return [];
   if(table==='branch_transfers')return rows.filter(x=>ctx.allowed.has(x.from_branch_id)||ctx.allowed.has(x.to_branch_id));
   if(table==='supplier_ledger_summary'||table==='supplier_payment_statement'){
-   return rows.filter(x=>ctx.allowed.has((ctx.suppliers||new Set()).has(x.supplier_id)?x.branch_id:x.branch_id)||true).filter(x=>ctx.supplierIds?.has(x.supplier_id));
+   return rows.filter(x=>ctx.supplierIds?.has(x.supplier_id));
   }
   return rows.filter(x=>x.branch_id&&ctx.allowed.has(x.branch_id));
  }
