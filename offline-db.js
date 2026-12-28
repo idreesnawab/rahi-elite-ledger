@@ -50,6 +50,14 @@
   for(const incoming of rows){const key=keyOf(incoming);if(key==null)continue;map.set(key,{...(map.get(key)||{}),...clone(incoming)});}
   await putMany(table,[...map.values()]);
  }
+ async function cacheOnlineRows(table,rows,ops){
+  const full=Array.isArray(rows)&&ops.every(o=>o.type==='select'||o.type==='order');
+  if(!full){await cacheRows(table,rows);return;}
+  const pending=await api.pending();
+  const dirty=pending.some(m=>m.kind==='table_mutation'?m.table===table:Array.isArray(m.tables)&&m.tables.includes(table));
+  if(dirty){await cacheRows(table,rows);return;}
+  await clear(table);if(rows.length)await putMany(table,rows);
+ }
  async function enqueue(item){const row={...clone(item),mutation_id:item.mutation_id||('local-'+uuid()),status:'pending',created_at:item.created_at||new Date().toISOString(),attempts:0};await runTx(['outbox'],'readwrite',s=>request(s.outbox.put(row)));try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}return row;}
  const api={
   version:DB_VERSION,tables:TABLES.slice(),
@@ -124,7 +132,7 @@
     const rpcQueue=(rpcName,rpcArgs)=>({mutation_id:'local-'+uuid(),kind:'rpc',rpc_name:rpcName,payload:clone(rpcArgs),status:'pending',created_at:now,attempts:0});
     const commit=async(records,rpcName,rpcArgs,result)=>{
      const names=[...new Set([...records.map(x=>x.table),'outbox'])];
-     const q=rpcQueue(rpcName,rpcArgs);
+     const q=rpcQueue(rpcName,rpcArgs);q.tables=[...new Set(records.map(x=>x.table))];
      await runTx(names,'readwrite',stores=>{records.forEach(x=>stores[x.table].put(keyRecord(x.table,clone(x.row))));stores.outbox.put(q);});
      try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}
      return {data:result,error:null};
@@ -264,7 +272,7 @@
    then(resolve,reject){
     if(!navigator.onLine)return api.query(table,ops).then(resolve,reject);
     return Promise.resolve(query).then(async result=>{
-     if(!result.error&&result.data)try{await cacheRows(table,Array.isArray(result.data)?result.data:[result.data]);}catch(e){console.warn('Local cache write failed',table,e);}
+     if(!result.error&&result.data)try{await cacheOnlineRows(table,Array.isArray(result.data)?result.data:[result.data],ops);}catch(e){console.warn('Local cache write failed',table,e);}
      return result;
     }).then(resolve,reject);
    }
