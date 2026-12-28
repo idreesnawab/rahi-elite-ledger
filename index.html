@@ -672,7 +672,12 @@ function renderVouchers(){
 }
 function printVoucher(id){
  const v=vouchers.find(x=>x.id===id);if(!v)return;
- if(!window.jspdf?.jsPDF)return message('PDF library is unavailable. Check internet and try again.',true);
+ if(!window.jspdf?.jsPDF){
+  const branch=v11Branches.find(x=>x.id===activeBranchId),rows=[['Voucher Number',v.voucher_no],['Date',v.voucher_date],['Party / Customer / Supplier',v.party_name||'—'],['Narration',v.narration||'—'],['Amount',(v.currency||'PKR')+' '+money(v.amount)],['Debit Account',v.debit_account||'—'],['Credit Account',v.credit_account||'—'],['Payment Method',v.payment_method||'—'],['Reference',v.reference||'—']];
+  const w=window.open('','_blank');if(!w)return message('Allow the print window. Then choose “Save as PDF” to create the voucher offline.',true);
+  w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>RAHI ELITE Voucher</title><style>body{font:14px Arial;padding:28px;color:#10233f}header{text-align:center;border-bottom:3px solid #b8862b;padding-bottom:14px}table{width:100%;border-collapse:collapse;margin-top:24px}td{border:1px solid #ddd;padding:11px}td:first-child{font-weight:bold;width:35%}.foot{margin-top:28px;text-align:center;color:#667085}</style></head><body><header><h1>RAHI ELITE TRAVEL AGENCY</h1><p>03036520008 | 03496520004</p><p>2nd Floor, Makkah Tower, Main Bazar, Timergara, Lower Dir</p><h2>'+esc(v.voucher_type||'VOUCHER')+'</h2><p>'+esc(branch?.branch_name||'')+'</p></header><table>'+rows.map(r=>'<tr><td>'+esc(r[0])+'</td><td>'+esc(r[1])+'</td></tr>').join('')+'</table><div class="foot">Generated from the locally saved RAHI ELITE V11 data.</div><script>window.onload=()=>window.print();<\\/script></body></html>');
+  w.document.close();return message('Offline print view opened. Choose “Save as PDF” in the print dialog.');
+ }
  // Keep preview and download inside the app page; no popup window is required.
   let viewer=null;
   try{
@@ -1010,8 +1015,19 @@ function renderInvoiceReconciliation(){
  if(!mismatches.length){el.innerHTML='<div class="hint">Invoice reconciliation: recorded receipts and refunds match all invoice paid balances.</div>';return;}
  el.innerHTML='<div class="notice"><b>Invoice reconciliation needs review.</b> '+mismatches.length+' invoice(s) have a difference between the invoice paid balance and recorded receipts after refunds. No financial data has been changed automatically. Verify the original receipts before making corrections.</div><div class="tablewrap"><table><thead><tr><th>Invoice</th><th>Currency</th><th>Invoice Paid</th><th>Receipts</th><th>Refunds</th><th>Difference</th></tr></thead><tbody>'+mismatches.map(x=>'<tr><td>'+esc(x.inv.invoice_no||'—')+'</td><td>'+esc(x.inv.currency||'PKR')+'</td><td>'+money(x.invoicePaid)+'</td><td>'+money(x.received)+'</td><td>'+money(x.refunded)+'</td><td><b>'+money(Math.abs(x.difference))+' '+(x.difference>0?'paid balance exceeds receipt history':'receipt history exceeds paid balance')+'</b></td></tr>').join('')+'</tbody></table></div>';
 }
-function renderReports(){
+async function renderReports(){
  if(!$('reportRows'))return;
+ if(!navigator.onLine&&window.RahiOfflineDB?.cacheCoverage){
+  const type=$('reportType')?.value||'daily';
+  const required=type==='sales'?['invoices','customers']:type==='customer'?['customers','invoices','customer_payments','customer_refunds']:type==='supplier'?['suppliers','supplier_bills','supplier_payments','supplier_ledger_summary']:type==='refund'?['customers','invoices','customer_refunds']:['transactions'];
+  const coverage=await window.RahiOfflineDB.cacheCoverage(activeBranchId,required);
+  if(!coverage.complete){
+   const missing=coverage.tables.filter(x=>x.complete!==true).map(x=>x.table);
+   $('reportPeriodLabel').textContent='Offline report unavailable: this device does not have a verified complete cache for '+missing.join(', ')+'. Connect to the internet, refresh the branch data, then try again.';
+   $('reportCurrencySections').innerHTML='';$('invoiceReconciliation').innerHTML='';$('reportHead').innerHTML='';$('reportRows').innerHTML='<tr><td>Incomplete offline cache. No totals have been presented.</td></tr>';reportExportRows=[];
+   return;
+  }
+ }
  if(!reportDatesInitialized){if(!$('reportFrom').value&&!$('reportTo').value){$('reportPeriod').value='month';$('reportFrom').value=monthStart();$('reportTo').value=today();}reportDatesInitialized=true;}
  const type=$('reportType')?.value||'daily',from=$('reportFrom').value,to=$('reportTo').value,cur=$('reportCurrency').value,tx=reportData();
  const range=(from||'Beginning')+' to '+(to||'Today'),branchName=v11Branches.find(b=>b.id===activeBranchId)?.branch_name||'Active Branch';
@@ -1084,7 +1100,7 @@ function downloadReportCsv(){
  const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8;'}),url=URL.createObjectURL(blob),a=document.createElement('a');
  a.href=url;a.download='RAHI_ELITE_'+($('reportType').value||'report').toUpperCase()+'_'+today()+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
-function printReports(){renderReports();window.print();}
+async function printReports(){await renderReports();if(!navigator.onLine&&!reportExportRows.length)return message('No report was printed because the offline cache is incomplete.',true);window.print();}
 /* V11 COMPLETE BACKUP, HISTORY AND VERIFIED NON-DESTRUCTIVE RESTORE */
 function backupTables(){return {customers,transactions,vouchers,bookings,suppliers,invoices,customer_payments:payments,customer_refunds:customerRefunds,supplier_bills:supplierBills,supplier_payments:supplierPayments,cashbook_transfers:cashbookTransfers,currency_exchange_rates:currencyRates};}
 function renderBackupCounts(){
@@ -1115,13 +1131,18 @@ async function downloadBackup(){
  try{
   const names=['customers','bookings','umrah_groups','umrah_cases','umrah_pilgrims','umrah_arrangements','tickets','visas'];
   if(v11Role!=='staff')names.push('transactions','vouchers','suppliers','invoices','customer_payments','customer_refunds','supplier_bills','supplier_payments','cashbook_transfers');if(v11ClientCan('currency_rates','view'))names.push('currency_exchange_rates');if(v11Role==='owner')names.push('branch_transfers');
+  if(!navigator.onLine&&window.RahiOfflineDB?.cacheCoverage){
+   const coverage=await window.RahiOfflineDB.cacheCoverage(activeBranchId,names);
+   if(!coverage.complete){const missing=coverage.tables.filter(x=>x.complete!==true).map(x=>x.table);throw new Error('Offline backup stopped: complete local data is not verified for '+missing.join(', ')+'. Connect to the internet, open/refresh the branch modules, then create the complete backup. No incomplete file was generated.');}
+  }
   const results=await Promise.all(names.map(name=>name==='branch_transfers'?db.from(name).select('*').or('from_branch_id.eq.'+activeBranchId+',to_branch_id.eq.'+activeBranchId):db.from(name).select('*').eq('branch_id',activeBranchId)));
   const failed=results.findIndex(r=>r.error);
   if(failed>=0)throw new Error('Backup stopped: '+names[failed]+' • '+results[failed].error.message);
   const tables={};names.forEach((name,i)=>tables[name]=results[i].data||[]);
   const record_counts={};names.forEach(name=>record_counts[name]=tables[name].length);
   const created_at=new Date().toISOString(),branch=v11Branches.find(b=>b.id===activeBranchId);
-  const payload={app:'RAHI ELITE LEDGER',version:11,schema_version:2,backup_type:'branch-data-v11',branch_id:activeBranchId,branch_name:branch?.branch_name||'',created_at,tables,record_counts};
+  const pendingLocal=window.RahiOfflineDB?await window.RahiOfflineDB.pending():[];
+  const payload={app:'RAHI ELITE LEDGER',version:11,schema_version:2,backup_type:'branch-data-v11',branch_id:activeBranchId,branch_name:branch?.branch_name||'',created_at,snapshot_source:navigator.onLine?'online-server-plus-local-cache':'verified-offline-local-cache',pending_local_changes:pendingLocal.length,tables,record_counts};
   const checksum=await backupSha256(JSON.stringify(payload));
   payload.integrity={algorithm:'SHA-256',checksum_sha256:checksum};
   const json=JSON.stringify(payload,null,2),blob=new Blob([json],{type:'application/json'});
@@ -1134,7 +1155,7 @@ async function downloadBackup(){
    else await loadBackupHistory();
   }
   $('backupStatus').textContent=' • '+total+' records • '+new Date(created_at).toLocaleString();
-  message('Complete branch backup generated and download started. Keep the file in a second safe location.');
+  message((navigator.onLine?'Complete branch backup':'Verified offline branch snapshot')+' generated and download started. '+(pendingLocal.length?'The file includes the current locally cached records; '+pendingLocal.length+' queued changes still need later synchronization. ':'')+'Keep the file in a second safe location.');
  }catch(err){message(err.message||String(err),true);}
  finally{if(button)button.disabled=false;}
 }
