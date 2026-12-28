@@ -104,6 +104,7 @@ async function runRestoreThenBackupComparison() {
     activeBranchId: 'branch-A',
     v11User: { id: 'test-owner' },
     v11Branches: [{ id: 'branch-A', branch_name: 'CI branch' }],
+    navigator: { onLine: true },
     confirm: () => true,
     message: value => messages.push(value),
     refreshAll: async () => {},
