@@ -1,6 +1,6 @@
 /* RAHI ELITE V11 — offline app-shell cache (Phase 1) */
 'use strict';
-const CACHE='rahi-elite-v11-shell-v2';
+const CACHE='rahi-elite-v11-shell-v3';
 const CORE=['./','./index.html','./offline-db.js','./rahi-elite-logo-new.jpg'];
 const EXTERNAL_CORE=['https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js','https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2'];
 self.addEventListener('install',event=>{event.waitUntil((async()=>{
