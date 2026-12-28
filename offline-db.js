@@ -54,8 +54,8 @@
  async function cacheOnlineRows(table,rows,ops){
   if(!TABLES.includes(table)||!Array.isArray(rows))return;
   const branchFilter=ops.find(o=>o.type==='eq'&&o.column==='branch_id');
-  const transferOr=ops.find(o=>o.type==='or'&&/^from_branch_id\\.eq\\.([A-Za-z0-9_-]+),to_branch_id\\.eq\\.\\1$/i.test(o.expression||''));
-  const transferBranch=transferOr?.expression.match(/^from_branch_id\\.eq\\.([A-Za-z0-9_-]+),to_branch_id\\.eq\\.\\1$/i)?.[1]||null;
+  const transferOr=ops.find(o=>o.type==='or'&&/^from_branch_id\.eq\.([A-Za-z0-9_-]+),to_branch_id\.eq\.\\1$/i.test(o.expression||''));
+  const transferBranch=transferOr?.expression.match(/^from_branch_id\.eq\.([A-Za-z0-9_-]+),to_branch_id\.eq\.\\1$/i)?.[1]||null;
   const branchScoped=!!branchFilter&&ops.every(o=>o.type==='select'||o.type==='order'||(o.type==='eq'&&o.column==='branch_id'));
   const transferScoped=table==='branch_transfers'&&!!transferBranch&&ops.every(o=>o.type==='select'||o.type==='or');
   const full=ops.every(o=>o.type==='select'||o.type==='order');
