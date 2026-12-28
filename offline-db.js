@@ -95,9 +95,14 @@
  function compareFilter(row,column,operator,value){const actual=row[column];if(operator==='eq')return String(actual??'')===String(value??'');if(operator==='neq')return String(actual??'')!==String(value??'');if(operator==='gt')return actual!=null&&actual>value;if(operator==='gte')return actual!=null&&actual>=value;if(operator==='lt')return actual!=null&&actual<value;if(operator==='lte')return actual!=null&&actual<=value;if(operator==='is')return value==='null'?actual==null:String(actual)===String(value);return false;}
  function matches(row,ops){
   return ops.every(o=>{
-   if(o.type==='eq')return String(row[o.column]??'')===String(o.value??'');
-   if(o.type==='in')return o.values.includes(row[o.column]);
-   if(o.type==='or'){const clauses=o.expression.split(',').map(x=>x.trim());return clauses.some(c=>{const m=c.match(/^([\w]+)\.eq\.(.+)$/);return m&&String(row[m[1]]??'')===m[2];});}
+   if(o.type==='eq')return compareFilter(row,o.column,'eq',o.value);
+   if(o.type==='neq'||o.type==='gt'||o.type==='gte'||o.type==='lt'||o.type==='lte')return compareFilter(row,o.column,o.type,o.value);
+   if(o.type==='is')return o.value===null?row[o.column]==null:row[o.column]===o.value;
+   if(o.type==='not')return o.operator==='is'&&o.value===null?row[o.column]!=null:o.operator==='eq'?compareFilter(row,o.column,'neq',o.value):true;
+   if(o.type==='match')return Object.entries(o.value||{}).every(([k,v])=>compareFilter(row,k,'eq',v));
+   if(o.type==='filter')return compareFilter(row,o.column,o.operator,o.value);
+   if(o.type==='in')return (o.values||[]).includes(row[o.column]);
+   if(o.type==='or'){const clauses=o.expression.split(',').map(x=>x.trim());return clauses.some(clause=>{const m=clause.match(/^([\\w]+)\\.(eq|neq|gt|gte|lt|lte|is)\\.(.*)$/);return m&&compareFilter(row,m[1],m[2],m[3]);});}
    return true;
   });
  }
