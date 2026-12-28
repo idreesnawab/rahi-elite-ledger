@@ -122,3 +122,5 @@ jobs:
 # Redeploy V11 with click-triggered voucher PDF download and explicit filename.
 
 # Redeploy V11 with same-page voucher PDF download and preview controls.
+
+# Redeploy V11 with PDF MIME and %PDF signature validation.
