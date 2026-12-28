@@ -193,7 +193,7 @@
     }
     if(name==='v11_request_branch_transfer'){
      const from=a.p_from_branch_id,to=a.p_to_branch_id,amt=amount(a.p_amount),cur=currency(a.p_currency);
-     if(!from||!to||from===to||!can(from,'branch_transfers','manage')||!active(to))throw new Error('Source manager permission and active destination branch are required.');
+     if(!from||!to||from===to||!(owner||roleFor(from)==='manager')||!active(to))throw new Error('Source branch manager or owner and active destination branch are required.');
      const row={id,from_branch_id:from,to_branch_id:to,amount:amt,currency:cur,transfer_date:a.p_transfer_date||today,status:'pending',notes:a.p_notes||null,requested_by:uid,created_at:now,updated_at:now};
      return commit([{table:'branch_transfers',row}],name,a,{success:true,transfer_id:id,status:'pending'});
     }
