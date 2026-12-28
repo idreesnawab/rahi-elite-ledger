@@ -948,7 +948,7 @@ function reconTable(headers,rows){return '<div class="tablewrap"><table><thead><
 function reconMoney(cur,n){return cur+' '+money(Number(n||0));}
 async function runAccountingReconciliation(){
  if(!$('reconciliationTab'))return;
- if(!navigator.onLine&&window.RahiOfflineDB?.cacheCoverage){
+ if(window.RahiOfflineDB?.cacheCoverage){
   const required=['transactions','vouchers','invoices','customer_payments','customer_refunds','customers','supplier_ledger_summary'];
   const coverage=await window.RahiOfflineDB.cacheCoverage(activeBranchId,required);
   if(!coverage.complete){const missing=coverage.tables.filter(x=>x.complete!==true).map(x=>x.table);$('reconStatus').textContent='Offline reconciliation unavailable: complete cache missing for '+missing.join(', ')+'. Connect and refresh the branch first.';$('reconSummary').innerHTML='';$('reconProfit').innerHTML='';$('reconDoubleEntry').innerHTML='';$('reconCustomers').innerHTML='';$('reconSuppliers').innerHTML='';$('reconCashBank').innerHTML='';$('reconDuplicates').innerHTML='';reconciliationExportRows=[];return;}
