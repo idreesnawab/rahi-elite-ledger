@@ -13,4 +13,12 @@ const required=[
  "No changes were made."
 ];
 for(const token of required)if(!source.includes(token))throw new Error('Offline DB requirement missing: '+token);
-console.log('Offline DB static safeguards passed.');
+const rpcHandlers=[
+ "create_cashbook_entry","create_cashbook_transfer","create_supplier_bill","pay_supplier_bill",
+ "receive_customer_payment","refund_customer_payment","create_v11_voucher",
+ "v11_request_branch_transfer","v11_approve_branch_transfer","v11_complete_branch_transfer"
+];
+for(const name of rpcHandlers)if(!source.includes("name==='"+name+"'")&&!source.includes("includes(name)"))throw new Error('Offline accounting RPC handler missing: '+name);
+if(!source.includes("kind:'rpc'")||!source.includes("status:'pending'"))throw new Error('Offline RPC durable queue missing.');
+if(!source.includes("client.auth.getSession()"))throw new Error('Offline session guard missing.');
+console.log('Offline DB static safeguards and accounting RPC coverage passed.');
