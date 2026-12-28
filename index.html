@@ -277,7 +277,7 @@ const SUPABASE_KEY='sb_publishable_S-rNGpfXghQ7TragkiMyrQ_5CZlK5Jx';
 const db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 let rahiLocalDbReady=false;
 async function initOfflineFoundation(){
- const status=$('offlineStatus');
+ const status=document.getElementById('offlineStatus');
  try{
   const info=await window.RahiOfflineDB.ready();
   rahiLocalDbReady=true;
@@ -291,8 +291,8 @@ async function initOfflineFoundation(){
   if(status){status.className='offline-status warn';status.textContent='Offline storage unavailable: '+(error.message||String(error));}
  }
 }
-window.addEventListener('online',()=>{const status=$('offlineStatus');if(status&&rahiLocalDbReady)status.textContent='Internet connected • Sync engine will be enabled in Phase 4.';});
-window.addEventListener('offline',()=>{const status=$('offlineStatus');if(status&&rahiLocalDbReady)status.textContent='Offline mode • Local database available; full module support is being added in Phase 2.';});
+window.addEventListener('online',()=>{const status=document.getElementById('offlineStatus');if(status&&rahiLocalDbReady)status.textContent='Internet connected • Sync engine will be enabled in Phase 4.';});
+window.addEventListener('offline',()=>{const status=document.getElementById('offlineStatus');if(status&&rahiLocalDbReady)status.textContent='Offline mode • Local database available; full module support is being added in Phase 2.';});
 initOfflineFoundation();
 let customers=[],transactions=[],bookings=[],suppliers=[],invoices=[],payments=[],customerRefunds=[],vouchers=[],customerPaymentInProgress=false,customerRefundInProgress=false,supplierBills=[],supplierPayments=[],cashbookTransfers=[],supplierSummaries=[],supplierStatements=[],activeSupplier=null,supplierPaymentRequestId=null,restorePayload=null,tickets=[],visas=[];
 let v11Branches=[],v11Memberships=[],v11Profile=null,v11User=null,activeBranchId=null,v11Role='staff',v11CurrentPermissions={},umrahCases=[],umrahGroups=[],umrahPilgrims=[],umrahArrangements=[],activeUmrahCaseId=null,branchTransfers=[],currencyRates=[];
