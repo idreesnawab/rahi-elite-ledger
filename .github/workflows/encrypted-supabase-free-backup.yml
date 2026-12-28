@@ -106,7 +106,23 @@ jobs:
           test -s "$VERIFY_DIR/data.sql"
           # Supabase platform event triggers are managed outside the application
           # schema and cannot run in a plain PostgreSQL container.
-          sed -i '/^CREATE EVENT TRIGGER /d; /^ALTER EVENT TRIGGER /d' "$VERIFY_DIR/schema.sql"
+          python3 - "$VERIFY_DIR/schema.sql" <<'PY'
+          import sys
+          path = sys.argv[1]
+          lines = open(path, encoding="utf-8").readlines()
+          output = []
+          skipping = False
+          for line in lines:
+              stripped = line.lstrip()
+              if not skipping and (stripped.startswith("CREATE EVENT TRIGGER ") or stripped.startswith("ALTER EVENT TRIGGER ")):
+                  skipping = True
+              if skipping:
+                  if ";" in line:
+                      skipping = False
+                  continue
+              output.append(line)
+          open(path, "w", encoding="utf-8").writelines(output)
+          PY
           # Restore into a disposable local PostgreSQL 17 instance. This is an
           # isolated restore test only; it never writes to the production project.
           RESTORE_CONTAINER="rahi-restore-${GITHUB_RUN_ID}"
