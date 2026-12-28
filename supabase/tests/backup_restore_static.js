@@ -41,5 +41,6 @@ assert.match(html, /const allPending=window\.RahiOfflineDB\?await window\.RahiOf
 assert.match(html, /m\.branch_id===activeBranchId\|\|Array\.isArray\(m\.branch_ids\)&&m\.branch_ids\.length===1&&m\.branch_ids\[0\]===activeBranchId/, 'single-branch backup must exclude unrelated and cross-branch pending operations');
 assert.match(html, /Cross-branch queued operations are intentionally excluded from this single-branch backup/, 'backup must disclose when cross-branch queued operations are omitted from the branch snapshot');
 assert.match(html, /Complete backup stopped: verified branch cache is missing/, 'incomplete local fallback must never be exported as a complete backup');
+assert.match(html, /else if\(navigator\.onLine===false\)throw new Error\('Offline backup stopped: local cache verification is unavailable/, 'offline backup must fail closed when cache verification is unavailable');
 
 console.log('Complete backup, checksum, branch validation, non-destructive restore, branch-scoped outbox export and cache completeness checks passed.');
