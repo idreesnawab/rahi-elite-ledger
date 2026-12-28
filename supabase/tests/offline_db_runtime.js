@@ -73,7 +73,7 @@ const db=api.wrapClient(client);
  assert.equal(duplicate.data.duplicate,true);
  await api.put('profiles',{id:'owner-1',role:'staff'});
  await api.put('branch_memberships',{id:'m1',user_id:'owner-1',branch_id:'b1',role:'staff',is_active:true});
- await api.put('branch_member_permissions',{id:'p1',user_id:'owner-1',branch_id:'b1',permissions:{cashbook:{add:false}}});
+ await api.put('branch_member_permissions',{id:'permission-existing',user_id:'owner-1',branch_id:'b1',permissions:{cashbook:{add:false}}});
  const beforeDenied=(await api.all('transactions')).length;
  const denied=await db.rpc('create_cashbook_entry',{p_branch_id:'b1',p_entry_type:'Expense',p_amount:10,p_currency:'PKR',p_description:'Must be denied',p_account_type:'cash'});
  assert.ok(denied.error,'staff explicit deny must be enforced offline');
