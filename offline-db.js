@@ -52,18 +52,25 @@
   await putMany(table,[...map.values()]);
  }
  async function cacheOnlineRows(table,rows,ops){
+  if(!TABLES.includes(table)||!Array.isArray(rows))return;
   const branchFilter=ops.find(o=>o.type==='eq'&&o.column==='branch_id');
-  const branchScoped=Array.isArray(rows)&&!!branchFilter&&ops.every(o=>o.type==='select'||o.type==='order'||(o.type==='eq'&&o.column==='branch_id'));
-  const full=Array.isArray(rows)&&ops.every(o=>o.type==='select'||o.type==='order');
-  if(!branchScoped&&!full){await cacheRows(table,rows);return;}
+  const transferOr=ops.find(o=>o.type==='or'&&/^from_branch_id\\.eq\\.([0-9a-f-]+),to_branch_id\\.eq\\.\\1$/i.test(o.expression||''));
+  const transferBranch=transferOr?.expression.match(/^from_branch_id\\.eq\\.([0-9a-f-]+),to_branch_id\\.eq\\.\\1$/i)?.[1]||null;
+  const branchScoped=!!branchFilter&&ops.every(o=>o.type==='select'||o.type==='order'||(o.type==='eq'&&o.column==='branch_id'));
+  const transferScoped=table==='branch_transfers'&&!!transferBranch&&ops.every(o=>o.type==='select'||o.type==='or');
+  const full=ops.every(o=>o.type==='select'||o.type==='order');
+  if(!branchScoped&&!transferScoped&&!full){await cacheRows(table,rows);return;}
+  const scopeBranch=branchScoped?branchFilter.value:transferScoped?transferBranch:null;
   const pending=await api.pending();
   const dirty=pending.some(m=>{
-   if(m.kind==='table_mutation')return m.table===table&&(!branchScoped||m.branch_id===branchFilter.value);
-   return Array.isArray(m.tables)&&m.tables.includes(table)&&(!branchScoped||m.branch_ids?.includes(branchFilter.value));
+   if(m.kind==='table_mutation')return m.table===table&&(!scopeBranch||m.branch_id===scopeBranch);
+   return Array.isArray(m.tables)&&m.tables.includes(table)&&(!scopeBranch||m.branch_ids?.includes(scopeBranch));
   });
-  if(dirty){await cacheRows(table,rows);return;}
-  if(branchScoped){const existing=await all(table),outside=existing.filter(row=>row.branch_id!==branchFilter.value);await replaceAll(table,[...outside,...rows]);return;}
-  await replaceAll(table,rows);
+  if(dirty)await cacheRows(table,rows);
+  else if(branchScoped){const existing=await all(table),outside=existing.filter(row=>row.branch_id!==branchFilter.value);await replaceAll(table,[...outside,...rows]);}
+  else if(full)await replaceAll(table,rows);
+  else await cacheRows(table,rows);
+  if(scopeBranch)await api.setMeta('branch_cache:'+scopeBranch+':'+table,{complete:true,record_count:rows.length,updated_at:new Date().toISOString()});
  }
  async function enqueue(item){const row={...clone(item),mutation_id:item.mutation_id||('local-'+uuid()),status:'pending',created_at:item.created_at||new Date().toISOString(),attempts:0};await runTx(['outbox'],'readwrite',s=>request(s.outbox.put(row)));try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}return row;}
  const TABLE_MODULE={customers:'customers',transactions:'transactions',bookings:'bookings',suppliers:'suppliers',invoices:'invoices',customer_payments:'customer_payments',customer_refunds:'customer_refunds',vouchers:'vouchers',supplier_bills:'supplier_bills',supplier_payments:'supplier_payments',cashbook_transfers:'cashbook',currency_exchange_rates:'currency_rates',tickets:'tickets',visas:'visas',umrah_groups:'umrah_cases',umrah_cases:'umrah_cases',umrah_pilgrims:'umrah_cases',umrah_arrangements:'umrah_cases'};
@@ -118,6 +125,7 @@
   updateMutation:async(row)=>runTx(['outbox'],'readwrite',s=>request(s.outbox.put(row))),
   setMeta:async(key,value)=>runTx(['sync_meta'],'readwrite',s=>request(s.sync_meta.put({key,value,updated_at:new Date().toISOString()}))),
   getMeta:async(key)=>runTx(['sync_meta'],'readonly',s=>request(s.sync_meta.get(key))),
+  cacheCoverage:async(branchId,tables)=>{const rows=await Promise.all(tables.map(async table=>({table,...((await api.getMeta('branch_cache:'+branchId+':'+table))?.value||{})})));return {complete:rows.every(x=>x.complete===true),tables:rows};},
   exportLocal:async()=>{const tables={};for(const name of TABLES)tables[name]=await all(name);return {app:'RAHI ELITE LEDGER',local_schema_version:DB_VERSION,exported_at:new Date().toISOString(),tables,outbox:await api.pending()};},
   query:async(table,ops,client)=>{
    if(!TABLES.includes(table))return {data:null,error:{message:'This module has no local store: '+table}};
