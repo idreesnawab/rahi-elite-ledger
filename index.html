@@ -285,14 +285,26 @@ async function initOfflineFoundation(){
    try{await navigator.serviceWorker.register('./service-worker.js');await navigator.serviceWorker.ready;}
    catch(swError){if(status){status.className='offline-status warn';status.textContent='Local database ready • Offline app cache could not register: '+swError.message;}return;}
   }
-  if(status){status.className='offline-status ready';status.textContent='Offline foundation ready • Local database initialized'+('serviceWorker' in navigator?' • App cache enabled':'');}
+  if(status){status.className='offline-status ready';status.textContent='Local database ready'+('serviceWorker' in navigator?' • App shell cached':'');}
   window.dispatchEvent(new CustomEvent('rahi-offline-ready',{detail:info}));
+  refreshOfflineStatus();
  }catch(error){
   if(status){status.className='offline-status warn';status.textContent='Offline storage unavailable: '+(error.message||String(error));}
  }
 }
-window.addEventListener('online',()=>{const status=document.getElementById('offlineStatus');if(status&&rahiLocalDbReady)status.textContent='Internet connected • Sync engine will be enabled in Phase 4.';});
-window.addEventListener('offline',()=>{const status=document.getElementById('offlineStatus');if(status&&rahiLocalDbReady)status.textContent='Offline mode • Local database available; full module support is being added in Phase 2.';});
+async function refreshOfflineStatus(){
+ const status=document.getElementById('offlineStatus');if(!status||!rahiLocalDbReady)return;
+ try{
+  const pending=await window.RahiOfflineDB.pending(),count=pending.length,online=navigator.onLine;
+  status.className='offline-status '+(count?'warn':'ready');
+  status.textContent=online
+   ? (count?('Internet connected • '+count+' change(s) saved locally and waiting for safe synchronization; not uploaded yet.'):'Online • Local database and app cache ready.')
+   : ('Offline mode • Local database ready • '+count+' pending change(s) saved on this device.');
+ }catch(e){status.className='offline-status warn';status.textContent='Local data status unavailable: '+e.message;}
+}
+window.addEventListener('online',refreshOfflineStatus);
+window.addEventListener('offline',refreshOfflineStatus);
+window.addEventListener('rahi-offline-queue-changed',refreshOfflineStatus);
 initOfflineFoundation();
 let customers=[],transactions=[],bookings=[],suppliers=[],invoices=[],payments=[],customerRefunds=[],vouchers=[],customerPaymentInProgress=false,customerRefundInProgress=false,supplierBills=[],supplierPayments=[],cashbookTransfers=[],supplierSummaries=[],supplierStatements=[],activeSupplier=null,supplierPaymentRequestId=null,restorePayload=null,tickets=[],visas=[];
 let v11Branches=[],v11Memberships=[],v11Profile=null,v11User=null,activeBranchId=null,v11Role='staff',v11CurrentPermissions={},umrahCases=[],umrahGroups=[],umrahPilgrims=[],umrahArrangements=[],activeUmrahCaseId=null,branchTransfers=[],currencyRates=[];
