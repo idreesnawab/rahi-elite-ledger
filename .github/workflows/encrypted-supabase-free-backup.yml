@@ -31,17 +31,18 @@ jobs:
             echo "::error::BACKUP_ENCRYPTION_PASSPHRASE must be at least 24 characters."
             exit 1
           fi
-      - name: Install Supabase CLI
-        uses: supabase/setup-cli@v1
-        with:
-          version: 2.20.12
+      - name: Prepare PostgreSQL 17 client
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull postgres:17
+          docker run --rm postgres:17 pg_dump --version
       - name: Export database roles, schema, and data
         shell: bash
         run: |
           set -euo pipefail
           RAW_DB_URL="$SUPABASE_DB_URL"
-          # Supabase dashboard text can be copied together with the URI.
-          # Extract only the actual PostgreSQL URI, without printing credentials.
+          # Extract the PostgreSQL URI without printing credentials.
           DB_URL="$(printf '%s' "$RAW_DB_URL" | grep -oE 'postgres(ql)?://[^[:space:]"<>]+' | head -n 1 || true)"
           DB_URL="${DB_URL%,}"
           DB_URL="${DB_URL%;}"
@@ -51,11 +52,10 @@ jobs:
             DB_URL="postgres://${DB_URL#postgresql://}"
           fi
           if [[ "$DB_URL" != postgres://* ]]; then
-            echo "::error::No PostgreSQL URI was found inside SUPABASE_DB_URL. Open Supabase Dashboard > Connect > Session Pooler, copy only the URI field (not the page text), and update the GitHub Actions secret SUPABASE_DB_URL. The URI must contain postgres:// or postgresql://. Never paste it into chat."
+            echo "::error::SUPABASE_DB_URL must contain the Supabase Session Pooler PostgreSQL URI."
             exit 1
           fi
-          # Encode reserved characters in the database password. An unescaped
-          # @, #, /, or : can otherwise be misread as URL authority/path syntax.
+          # Encode reserved password characters using the known pooler endpoint.
           DB_URL="$(DB_URL_INPUT="$DB_URL" python3 - <<'PY'
           import os
           from urllib.parse import quote, unquote
@@ -64,24 +64,31 @@ jobs:
           suffix = "@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres"
           if not raw.startswith(prefix) or not raw.endswith(suffix):
               raise SystemExit("Database URI does not match the configured Supabase Session Pooler endpoint")
-          # Split using the known endpoint, not the last @: the password itself
-          # may contain @, #, /, :, or other reserved URL characters.
           password = raw[len(prefix):-len(suffix)]
           if not password:
               raise SystemExit("Database URI password is empty")
-          password = quote(unquote(password), safe="")
-          print(prefix + password + suffix)
+          print(prefix + quote(unquote(password), safe="") + suffix)
           PY
           )"
           mkdir -p backup
-          supabase db dump --db-url="$DB_URL" --file backup/roles.sql --role-only
-          supabase db dump --db-url="$DB_URL" --file backup/schema.sql
-          supabase db dump --db-url="$DB_URL" --file backup/data.sql --use-copy --data-only \
-            -x storage.buckets_vectors -x storage.vector_indexes -x storage.buckets_analytics
+          # Supabase managed schemas are excluded; application and custom schemas
+          # (including public and rahi_private) remain in the dump.
+          docker run --rm --network host -e DB_URL="$DB_URL" -v "$PWD/backup:/backup" postgres:17 bash -ceu '
+            pg_dumpall --dbname="$DB_URL" --roles-only --no-role-passwords > /backup/roles.sql
+            pg_dump --dbname="$DB_URL" --no-owner --no-privileges --schema-only \
+              --exclude-schema=auth --exclude-schema=storage --exclude-schema=extensions \
+              --exclude-schema=graphql --exclude-schema=graphql_public --exclude-schema=realtime \
+              --exclude-schema=supabase_migrations --exclude-schema=vault > /backup/schema.sql
+            pg_dump --dbname="$DB_URL" --no-owner --no-privileges --data-only \
+              --exclude-schema=auth --exclude-schema=storage --exclude-schema=extensions \
+              --exclude-schema=graphql --exclude-schema=graphql_public --exclude-schema=realtime \
+              --exclude-schema=supabase_migrations --exclude-schema=vault > /backup/data.sql
+          '
           test -s backup/roles.sql
           test -s backup/schema.sql
           test -s backup/data.sql
           sha256sum backup/*.sql > backup/SHA256SUMS
+          (cd backup && sha256sum --check SHA256SUMS)
       - name: Encrypt backup archive before it leaves the runner
         shell: bash
         run: |
