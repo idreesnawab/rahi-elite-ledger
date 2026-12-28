@@ -260,7 +260,69 @@ async function runInterruptedRestoreRecovery() {
     recoveredRows: expectedTables.reduce((sum, table) => sum + store[table].length, 0) };
 }
 
+
+async function runOfflineBackupChecks(cacheComplete = true) {
+  const html = fs.readFileSync('index.html', 'utf8');
+  const downloadSource = extractFunction(html, 'async function downloadBackup()');
+  let downloaded = null;
+  const messages = [];
+  let coverageTables = [];
+  const pending = [
+    { mutation_id: 'branch-A-change', branch_id: 'branch-A', payload: { id: 'a' } },
+    { mutation_id: 'branch-B-change', branch_id: 'branch-B', payload: { id: 'b' } },
+    { mutation_id: 'cross-branch-change', branch_ids: ['branch-A', 'branch-B'], payload: { id: 'cross' } }
+  ];
+  const sandbox = {
+    activeBranchId: 'branch-A', v11Role: 'owner', v11User: { id: 'owner-A' },
+    v11Branches: [{ id: 'branch-A', branch_name: 'Branch A' }],
+    navigator: { onLine: false },
+    window: { RahiOfflineDB: {
+      async cacheCoverage(branchId, tables) {
+        coverageTables = tables;
+        return { complete: cacheComplete, tables: tables.map(table => ({ table, complete: cacheComplete })) };
+      },
+      async pending() { return pending; }
+    } },
+    v11ClientCan: () => true,
+    backupSha256: async () => 'offline-checksum',
+    recordBackupHistory: async () => ({ error: null }),
+    loadBackupHistory: async () => {},
+    message: value => messages.push(value),
+    $: () => ({ disabled: false, textContent: '' }),
+    db: { from(table) {
+      return {
+        select() { return this; }, eq() { return this; }, or() { return this; },
+        then(resolve, reject) { return Promise.resolve({ data: [], error: null }).then(resolve, reject); }
+      };
+    } },
+    Blob: class CapturedBlob {
+      constructor(parts, options) { this.content = parts.join(''); this.type = options?.type; this.size = Buffer.byteLength(this.content); downloaded = this; }
+      async text() { return this.content; }
+    },
+    URL: { createObjectURL: () => 'blob:offline-test', revokeObjectURL: () => {} },
+    setTimeout: () => 0,
+    document: { createElement: () => ({ click() {}, remove() {}, href: '', download: '' }), body: { appendChild() {} } }
+  };
+  vm.runInNewContext(downloadSource, sandbox, { timeout: 1000 });
+  await vm.runInNewContext('downloadBackup()', sandbox, { timeout: 5000 });
+  if (cacheComplete) {
+    assert.ok(downloaded, 'verified offline cache must produce a backup JSON');
+    const payload = JSON.parse(await downloaded.text());
+    assert.equal(payload.snapshot_source, 'verified-offline-local-cache');
+    assert.equal(payload.pending_local_changes, 1, 'only the active branch queue should be included');
+    assert.deepEqual(payload.pending_operations.map(x => x.mutation_id), ['branch-A-change']);
+    assert.match(payload.pending_sync_notice, /Cross-branch queued operations are intentionally excluded/);
+    assert.ok(coverageTables.length > 0);
+  } else {
+    assert.equal(downloaded, null, 'incomplete cache must not produce a backup file');
+    assert.match(messages.at(-1), /Complete backup stopped: verified branch cache is missing/);
+  }
+}
+
 (async () => {
+  await runOfflineBackupChecks(true);
+  await runOfflineBackupChecks(false);
+  console.log('Offline backup runtime checks passed: complete local snapshot, branch-isolated outbox, cross-branch exclusion and incomplete-cache refusal.');
   const recovery = await runInterruptedRestoreRecovery();
   assert.equal(recovery.recoveredTables, 19);
   assert.equal(recovery.recoveredRows, 19);
