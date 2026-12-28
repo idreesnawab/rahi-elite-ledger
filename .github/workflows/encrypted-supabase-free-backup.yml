@@ -140,7 +140,7 @@ jobs:
           docker exec "$RESTORE_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c \
             "CREATE SCHEMA IF NOT EXISTS extensions; CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions; CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\" WITH SCHEMA extensions; CREATE OR REPLACE FUNCTION extensions.set_graphql_placeholder() RETURNS event_trigger LANGUAGE plpgsql AS 'BEGIN NULL; END';"
           docker exec -i "$RESTORE_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "$VERIFY_DIR/schema.sql"
-          { printf 'SET session_replication_role = replica;\\n'; cat "$VERIFY_DIR/data.sql"; } | \
+          { printf 'SET session_replication_role = replica;\n'; cat "$VERIFY_DIR/data.sql"; } | \
             docker exec -i "$RESTORE_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1
           RESTORED_TABLES="$(docker exec "$RESTORE_CONTAINER" psql -U postgres -d postgres -Atqc "SELECT count(*) FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema','auth') AND table_type='BASE TABLE'")"
           if [[ "$RESTORED_TABLES" -lt 1 ]]; then
