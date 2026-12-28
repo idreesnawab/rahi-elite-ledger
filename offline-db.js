@@ -52,11 +52,17 @@
   await putMany(table,[...map.values()]);
  }
  async function cacheOnlineRows(table,rows,ops){
+  const branchFilter=ops.find(o=>o.type==='eq'&&o.column==='branch_id');
+  const branchScoped=Array.isArray(rows)&&!!branchFilter&&ops.every(o=>o.type==='select'||o.type==='order'||(o.type==='eq'&&o.column==='branch_id'));
   const full=Array.isArray(rows)&&ops.every(o=>o.type==='select'||o.type==='order');
-  if(!full){await cacheRows(table,rows);return;}
+  if(!branchScoped&&!full){await cacheRows(table,rows);return;}
   const pending=await api.pending();
-  const dirty=pending.some(m=>m.kind==='table_mutation'?m.table===table:Array.isArray(m.tables)&&m.tables.includes(table));
+  const dirty=pending.some(m=>{
+   if(m.kind==='table_mutation')return m.table===table&&(!branchScoped||m.branch_id===branchFilter.value);
+   return Array.isArray(m.tables)&&m.tables.includes(table)&&(!branchScoped||m.branch_ids?.includes(branchFilter.value));
+  });
   if(dirty){await cacheRows(table,rows);return;}
+  if(branchScoped){const existing=await all(table),outside=existing.filter(row=>row.branch_id!==branchFilter.value);await replaceAll(table,[...outside,...rows]);return;}
   await replaceAll(table,rows);
  }
  async function enqueue(item){const row={...clone(item),mutation_id:item.mutation_id||('local-'+uuid()),status:'pending',created_at:item.created_at||new Date().toISOString(),attempts:0};await runTx(['outbox'],'readwrite',s=>request(s.outbox.put(row)));try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}return row;}
@@ -177,7 +183,7 @@
     const rpcQueue=(rpcName,rpcArgs)=>({mutation_id:'local-'+uuid(),kind:'rpc',rpc_name:rpcName,payload:clone(rpcArgs),status:'pending',created_at:now,attempts:0});
     const commit=async(records,rpcName,rpcArgs,result)=>{
      const names=[...new Set([...records.map(x=>x.table),'outbox'])];
-     const q=rpcQueue(rpcName,rpcArgs);q.tables=[...new Set([...records.map(x=>x.table),...(['create_supplier_bill','pay_supplier_bill'].includes(rpcName)?['supplier_ledger_summary','supplier_payment_statement']:[])])];q.local_records=records.map(x=>({table:x.table,record:clone(x.row)}));
+     const q=rpcQueue(rpcName,rpcArgs);q.tables=[...new Set([...records.map(x=>x.table),...(['create_supplier_bill','pay_supplier_bill'].includes(rpcName)?['supplier_ledger_summary','supplier_payment_statement']:[])])];q.local_records=records.map(x=>({table:x.table,record:clone(x.row)}));q.branch_ids=[...new Set(records.flatMap(x=>[x.row.branch_id,x.row.from_branch_id,x.row.to_branch_id].filter(Boolean)))];
      await runTx(names,'readwrite',stores=>{records.forEach(x=>stores[x.table].put(keyRecord(x.table,clone(x.row))));stores.outbox.put(q);});
      try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}
      return {data:result,error:null};
