@@ -38,9 +38,13 @@ jobs:
           pathlib.Path('/tmp/rahi-elite-app.js').write_text(scripts[-1], encoding='utf-8')
           PY
           node --check /tmp/rahi-elite-app.js
+          node --check offline-db.js
+          node --check service-worker.js
       - name: Validate required website files
         run: |
           test -s index.html
+          test -s offline-db.js
+          test -s service-worker.js
           test -s rahi-elite-logo-v2.svg
           test -s rahi-elite-logo-new.jpg
           grep -q 'RAHI ELITE' index.html
@@ -49,6 +53,8 @@ jobs:
         run: |
           mkdir site
           cp index.html site/index.html
+          cp offline-db.js site/offline-db.js
+          cp service-worker.js site/service-worker.js
           cp rahi-elite-logo-v2.svg site/rahi-elite-logo-v2.svg
           cp rahi-elite-logo-new.jpg site/rahi-elite-logo-new.jpg
 
