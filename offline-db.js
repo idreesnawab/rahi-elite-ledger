@@ -56,7 +56,7 @@
   const pending=await api.pending();
   const dirty=pending.some(m=>m.kind==='table_mutation'?m.table===table:Array.isArray(m.tables)&&m.tables.includes(table));
   if(dirty){await cacheRows(table,rows);return;}
-  await clear(table);if(rows.length)await putMany(table,rows);
+  await api.clear(table);if(rows.length)await putMany(table,rows);
  }
  async function enqueue(item){const row={...clone(item),mutation_id:item.mutation_id||('local-'+uuid()),status:'pending',created_at:item.created_at||new Date().toISOString(),attempts:0};await runTx(['outbox'],'readwrite',s=>request(s.outbox.put(row)));try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}return row;}
  const api={
