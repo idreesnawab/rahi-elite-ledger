@@ -106,3 +106,5 @@ jobs:
 # Production redeploy: publish the validated v11-development head after live database migrations.
 
 # Deployment trigger: publish CI-validated V11 restore stop-on-first-error hardening.
+
+# Deployment trigger: publish voucher PDF preview and invoice navigation icon fix after validation.
