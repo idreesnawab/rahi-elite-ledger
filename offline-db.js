@@ -295,9 +295,10 @@
   },
   wrapClient(client){
    const from=table=>makeQuery(client.from(table),table,[],client);
-   return new Proxy(client,{get(target,prop){if(prop==='from')return from;if(prop==='rpc')return (...args)=>{if(!navigator.onLine)return api.localRpc(args[0],args[1],target);return target.rpc(...args);};return Reflect.get(target,prop,target);}});
+   return new Proxy(client,{get(target,prop){if(prop==='from')return from;if(prop==='rpc')return (...args)=>{if(!navigator.onLine)return api.localRpc(args[0],args[1],target);return target.rpc(...args).then(result=>result?.error&&isNetworkError(result.error)?api.localRpc(args[0],args[1],target):result,error=>isNetworkError(error)?api.localRpc(args[0],args[1],target):Promise.reject(error));};return Reflect.get(target,prop,target);}});
   }
  };
+ function isNetworkError(error){const message=String(error?.message||error||'').toLowerCase();return error instanceof TypeError||error?.status===0||/failed to fetch|fetch failed|networkerror|network request failed|load failed|connection refused|internet disconnected|offline/.test(message);}
  function compareFilter(row,column,operator,value){const actual=row[column];if(operator==='eq')return String(actual??'')===String(value??'');if(operator==='neq')return String(actual??'')!==String(value??'');if(operator==='gt')return actual!=null&&actual>value;if(operator==='gte')return actual!=null&&actual>=value;if(operator==='lt')return actual!=null&&actual<value;if(operator==='lte')return actual!=null&&actual<=value;if(operator==='is')return value==='null'?actual==null:String(actual)===String(value);return false;}
  function matches(row,ops){
   return ops.every(o=>{
@@ -323,9 +324,10 @@
    then(resolve,reject){
     if(!navigator.onLine)return api.query(table,ops,client).then(resolve,reject);
     return Promise.resolve(query).then(async result=>{
+     if(result?.error&&isNetworkError(result.error))return api.query(table,ops,client);
      if(!result.error&&result.data)try{await cacheOnlineRows(table,Array.isArray(result.data)?result.data:[result.data],ops);}catch(e){console.warn('Local cache write failed',table,e);}
      return result;
-    }).then(resolve,reject);
+    },async error=>{if(isNetworkError(error))return api.query(table,ops,client);throw error;}).then(resolve,reject);
    }
   };
   let proxy;proxy=new Proxy(chain,{get(_,prop){
