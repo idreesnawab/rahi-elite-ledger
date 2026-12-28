@@ -40,7 +40,7 @@
    t.oncomplete=()=>resolve(value);t.onerror=()=>reject(t.error||new Error('Local transaction failed.'));t.onabort=()=>reject(t.error||new Error('Local transaction aborted.'));
   });
  }
- const keyRecord=(table,row)=>table==='supplier_ledger_summary'?{...row,_local_key:row._local_key||[row.supplier_id,row.currency||'PKR'].join('|')}:table==='supplier_payment_statement'?{...row,_local_key:row._local_key||[row.supplier_id,row.entry_id||row.bill_id,row.entry_type,row.entry_date,row.debit||0,row.credit||0].join('|')}:row;
+ const keyRecord=(table,row)=>table==='supplier_ledger_summary'?{...row,_local_key:row._local_key||[row.supplier_id,row.currency||'PKR'].join('|')}:table==='supplier_payment_statement'?{...row,_local_key:row._local_key||[row.supplier_id,row.bill_id,row.entry_type,row.entry_date,row.debit||0,row.credit||0,row.notes||''].join('|')}:row;
  async function all(table){if(!TABLES.includes(table))throw new Error('Unsupported local table: '+table);return runTx([table],'readonly',s=>request(s[table].getAll()));}
  async function putMany(table,rows){if(!TABLES.includes(table))throw new Error('Unsupported local table: '+table);return runTx([table],'readwrite',s=>{rows.forEach(r=>s[table].put(keyRecord(table,clone(r))));});}
  async function cacheRows(table,rows){
@@ -132,7 +132,7 @@
     const rpcQueue=(rpcName,rpcArgs)=>({mutation_id:'local-'+uuid(),kind:'rpc',rpc_name:rpcName,payload:clone(rpcArgs),status:'pending',created_at:now,attempts:0});
     const commit=async(records,rpcName,rpcArgs,result)=>{
      const names=[...new Set([...records.map(x=>x.table),'outbox'])];
-     const q=rpcQueue(rpcName,rpcArgs);q.tables=[...new Set(records.map(x=>x.table))];
+     const q=rpcQueue(rpcName,rpcArgs);q.tables=[...new Set([...records.map(x=>x.table),...(['create_supplier_bill','pay_supplier_bill'].includes(rpcName)?['supplier_ledger_summary','supplier_payment_statement']:[])])];
      await runTx(names,'readwrite',stores=>{records.forEach(x=>stores[x.table].put(keyRecord(x.table,clone(x.row))));stores.outbox.put(q);});
      try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}
      return {data:result,error:null};
