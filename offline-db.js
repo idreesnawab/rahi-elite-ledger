@@ -104,12 +104,12 @@
    then(resolve,reject){
     if(!navigator.onLine)return api.query(table,ops).then(resolve,reject);
     return Promise.resolve(query).then(async result=>{
-     if(!result.error&&selected&&selected.includes('*')&&Array.isArray(result.data)&&result.data.length)try{await putMany(table,result.data);}catch(e){console.warn('Local cache write failed',table,e);}
+     if(!result.error&&selected&&selected.includes('*')&&result.data)try{await putMany(table,Array.isArray(result.data)?result.data:[result.data]);}catch(e){console.warn('Local cache write failed',table,e);}
      return result;
     }).then(resolve,reject);
    }
   };
-  return new Proxy(chain,{get(_,prop){
+  let proxy;proxy=new Proxy(chain,{get(_,prop){
    if(prop==='then')return chain.then;
    if(prop==='catch')return fn=>chain.then(undefined,fn);
    if(prop==='finally')return fn=>chain.then(v=>Promise.resolve(fn()).then(()=>v),e=>Promise.resolve(fn()).then(()=>{throw e;}));
@@ -129,7 +129,7 @@
     return proxy;
    };
   }});
-  const proxy=chain;
+  return proxy;
  }
  window.RahiOfflineDB=api;
 })();
