@@ -87,8 +87,7 @@ jobs:
           test -s backup/roles.sql
           test -s backup/schema.sql
           test -s backup/data.sql
-          sha256sum backup/*.sql > backup/SHA256SUMS
-          (cd backup && sha256sum --check SHA256SUMS)
+          (cd backup && sha256sum *.sql > SHA256SUMS && sha256sum --check SHA256SUMS)
       - name: Encrypt backup archive before it leaves the runner
         shell: bash
         run: |
