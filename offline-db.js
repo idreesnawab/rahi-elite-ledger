@@ -83,11 +83,11 @@
   if(table==='branch_memberships')return rows.filter(x=>x.user_id===ctx.uid);
   if(table==='branch_member_permissions')return rows.filter(x=>x.user_id===ctx.uid&&ctx.allowed.has(x.branch_id));
   if(table==='backup_history')return [];
-  if(table==='branch_transfers')return rows.filter(x=>ctx.allowed.has(x.from_branch_id)||ctx.allowed.has(x.to_branch_id));
-  if(table==='supplier_ledger_summary'||table==='supplier_payment_statement'){
-   return rows.filter(x=>ctx.supplierIds?.has(x.supplier_id));
-  }
-  return rows.filter(x=>x.branch_id&&ctx.allowed.has(x.branch_id));
+  if(table==='branch_transfers')return rows.filter(x=>(ctx.allowed.has(x.from_branch_id)||ctx.allowed.has(x.to_branch_id))&&(ctx.roleFor(x.from_branch_id)==='manager'||ctx.roleFor(x.to_branch_id)==='manager'));
+  if(table==='supplier_ledger_summary'||table==='supplier_payment_statement')return rows.filter(x=>ctx.supplierIds?.has(x.supplier_id)&&ctx.can(ctx.supplierBranches?.get(x.supplier_id),'suppliers','view'));
+  const module=TABLE_MODULE[table];
+  if(!module)return [];
+  return rows.filter(x=>x.branch_id&&ctx.allowed.has(x.branch_id)&&(table==='transactions'?(ctx.can(x.branch_id,'transactions','view')||ctx.can(x.branch_id,'cashbook','view')):ctx.can(x.branch_id,module,'view')));
  }
  function assertLocalWrite(table,operation,row,ctx,isExisting=false){
   if(['supplier_ledger_summary','supplier_payment_statement'].includes(table))throw new Error('Ledger summary views are read-only.');
@@ -117,7 +117,7 @@
    const write=ops.find(o=>['insert','upsert','update','delete'].includes(o.type));
    try{
     const ctx=await localContext(client);if(!ctx)return {data:null,error:{message:'Offline access requires a previously authenticated session.'}};
-    if(!ctx.owner){const suppliers=await all('suppliers');ctx.supplierIds=new Set(suppliers.filter(x=>ctx.allowed.has(x.branch_id)).map(x=>x.id));}
+    if(!ctx.owner){const suppliers=await all('suppliers'),visible=suppliers.filter(x=>ctx.allowed.has(x.branch_id));ctx.supplierIds=new Set(visible.map(x=>x.id));ctx.supplierBranches=new Map(visible.map(x=>[x.id,x.branch_id]));}
     if(write){
      let changed=[];
      if(write.type==='insert'||write.type==='upsert'){
