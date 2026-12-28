@@ -43,6 +43,7 @@
  const keyRecord=(table,row)=>table==='supplier_ledger_summary'?{...row,_local_key:row._local_key||[row.supplier_id,row.currency||'PKR'].join('|')}:table==='supplier_payment_statement'?{...row,_local_key:row._local_key||[row.supplier_id,row.bill_id,row.entry_type,row.entry_date,row.debit||0,row.credit||0,row.notes||''].join('|')}:row;
  async function all(table){if(!TABLES.includes(table))throw new Error('Unsupported local table: '+table);return runTx([table],'readonly',s=>request(s[table].getAll()));}
  async function putMany(table,rows){if(!TABLES.includes(table))throw new Error('Unsupported local table: '+table);return runTx([table],'readwrite',s=>{rows.forEach(r=>s[table].put(keyRecord(table,clone(r))));});}
+ async function replaceAll(table,rows){if(!TABLES.includes(table))throw new Error('Unsupported local table: '+table);return runTx([table],'readwrite',s=>{s[table].clear();rows.forEach(r=>s[table].put(keyRecord(table,clone(r))));});}
  async function cacheRows(table,rows){
   if(!TABLES.includes(table)||!rows?.length)return;
   const existing=await all(table),keyOf=r=>(table==='supplier_ledger_summary'||table==='supplier_payment_statement')?keyRecord(table,r)._local_key:r.id;
@@ -56,7 +57,7 @@
   const pending=await api.pending();
   const dirty=pending.some(m=>m.kind==='table_mutation'?m.table===table:Array.isArray(m.tables)&&m.tables.includes(table));
   if(dirty){await cacheRows(table,rows);return;}
-  await api.clear(table);if(rows.length)await putMany(table,rows);
+  await replaceAll(table,rows);
  }
  async function enqueue(item){const row={...clone(item),mutation_id:item.mutation_id||('local-'+uuid()),status:'pending',created_at:item.created_at||new Date().toISOString(),attempts:0};await runTx(['outbox'],'readwrite',s=>request(s.outbox.put(row)));try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}return row;}
  const TABLE_MODULE={customers:'customers',transactions:'transactions',bookings:'bookings',suppliers:'suppliers',invoices:'invoices',customer_payments:'customer_payments',customer_refunds:'customer_refunds',vouchers:'vouchers',supplier_bills:'supplier_bills',supplier_payments:'supplier_payments',cashbook_transfers:'cashbook',currency_exchange_rates:'currency_rates',tickets:'tickets',visas:'visas',umrah_groups:'umrah_cases',umrah_cases:'umrah_cases',umrah_pilgrims:'umrah_cases',umrah_arrangements:'umrah_cases'};
@@ -103,7 +104,7 @@
  const api={
   version:DB_VERSION,tables:TABLES.slice(),
   ready:async()=>{const d=await open();return {name:DB_NAME,version:d.version,stores:Array.from(d.objectStoreNames)};},
-  all,put:async(table,row)=>putMany(table,[row]),putMany,cacheRows,cacheOnlineRows,
+  all,put:async(table,row)=>putMany(table,[row]),putMany,replaceAll,cacheRows,cacheOnlineRows,
   remove:async(table,id)=>runTx([table],'readwrite',s=>request(s[table].delete(id))),
   clear:async(table)=>runTx([table],'readwrite',s=>request(s[table].clear())),
   enqueue,
