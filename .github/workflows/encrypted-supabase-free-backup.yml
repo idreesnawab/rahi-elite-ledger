@@ -104,6 +104,9 @@ jobs:
           test -s "$VERIFY_DIR/roles.sql"
           test -s "$VERIFY_DIR/schema.sql"
           test -s "$VERIFY_DIR/data.sql"
+          # Supabase platform event triggers are managed outside the application
+          # schema and cannot run in a plain PostgreSQL container.
+          sed -i '/^CREATE EVENT TRIGGER /d; /^ALTER EVENT TRIGGER /d' "$VERIFY_DIR/schema.sql"
           # Restore into a disposable local PostgreSQL 17 instance. This is an
           # isolated restore test only; it never writes to the production project.
           RESTORE_CONTAINER="rahi-restore-${GITHUB_RUN_ID}"
