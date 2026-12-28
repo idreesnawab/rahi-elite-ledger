@@ -78,7 +78,7 @@
       if(write.type==='update'){changed=matched.map(row=>({...row,...clone(write.value),updated_at:new Date().toISOString()}));await putMany(table,changed);}
       else{changed=matched;for(const row of matched)await api.remove(table,row.id||row._local_key);}
      }
-     await enqueue({kind:'table_mutation',table,operation:write.type,payload:clone(write.value),filters:ops.filter(o=>['eq','in','or'].includes(o.type)),branch_id:changed[0]?.branch_id||null});
+     await enqueue({kind:'table_mutation',table,operation:write.type,payload:clone(write.value),filters:ops.filter(o=>['eq','neq','gt','gte','lt','lte','is','not','match','in','or','filter'].includes(o.type)),branch_id:changed[0]?.branch_id||null});
      return shape(changed,ops);
     }
     let rows=await all(table);rows=rows.filter(row=>matches(row,ops));
@@ -89,9 +89,10 @@
   },
   wrapClient(client){
    const from=table=>makeQuery(client.from(table),table,[]);
-   return new Proxy(client,{get(target,prop){if(prop==='from')return from;return Reflect.get(target,prop,target);}});
+   return new Proxy(client,{get(target,prop){if(prop==='from')return from;if(prop==='rpc')return (...args)=>{if(!navigator.onLine)return Promise.resolve({data:null,error:{message:'This accounting operation requires an online connection and has not yet been enabled for offline execution. No changes were made.'}});return target.rpc(...args);};return Reflect.get(target,prop,target);}});
   }
  };
+ function compareFilter(row,column,operator,value){const actual=row[column];if(operator==='eq')return String(actual??'')===String(value??'');if(operator==='neq')return String(actual??'')!==String(value??'');if(operator==='gt')return actual!=null&&actual>value;if(operator==='gte')return actual!=null&&actual>=value;if(operator==='lt')return actual!=null&&actual<value;if(operator==='lte')return actual!=null&&actual<=value;if(operator==='is')return value==='null'?actual==null:String(actual)===String(value);return false;}
  function matches(row,ops){
   return ops.every(o=>{
    if(o.type==='eq')return String(row[o.column]??'')===String(o.value??'');
@@ -127,6 +128,12 @@
     else if(prop==='delete'){write={type:'delete'};query=query.delete(...args);ops.push(write);}
     else if(prop==='eq'){query=query.eq(...args);ops.push({type:'eq',column:args[0],value:args[1]});}
     else if(prop==='in'){query=query.in(...args);ops.push({type:'in',column:args[0],values:args[1]||[]});}
+    else if(['neq','gt','gte','lt','lte'].includes(prop)){query=query[prop](...args);ops.push({type:prop,column:args[0],value:args[1]});}
+    else if(prop==='is'){query=query.is(...args);ops.push({type:'is',column:args[0],value:args[1]});}
+    else if(prop==='not'){query=query.not(...args);ops.push({type:'not',column:args[0],operator:args[1],value:args[2]});}
+    else if(prop==='match'){query=query.match(...args);ops.push({type:'match',value:args[0]||{}});}
+    else if(prop==='filter'){query=query.filter(...args);ops.push({type:'filter',column:args[0],operator:args[1],value:args[2]});}
+    else if(prop==='range'){query=query.range(...args);ops.push({type:'range',from:args[0],to:args[1]});}
     else if(prop==='or'){query=query.or(...args);ops.push({type:'or',expression:args[0]||''});}
     else if(prop==='order'){query=query.order(...args);ops.push({type:'order',column:args[0],ascending:args[1]?.ascending!==false});}
     else if(prop==='limit'){query=query.limit(...args);ops.push({type:'limit',count:args[0]});}
