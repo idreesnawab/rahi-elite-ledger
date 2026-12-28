@@ -78,15 +78,15 @@
     if(write){
      let changed=[];
      if(write.type==='insert'||write.type==='upsert'){
-      const rows=(Array.isArray(write.value)?write.value:[write.value]).map(x=>({...clone(x),id:x.id||uuid(),created_at:x.created_at||new Date().toISOString(),updated_at:new Date().toISOString()}));
-      const existing=await all(table);const map=new Map(existing.map(x=>[x.id,x]));
+      const incoming=Array.isArray(write.value)?write.value:[write.value],existing=await all(table),map=new Map(existing.map(x=>[x.id,x])),conflict=(write.options?.onConflict||'id').split(',').map(x=>x.trim()).filter(Boolean);
+      const rows=incoming.map(input=>{const prior=write.type==='upsert'?existing.find(row=>conflict.every(col=>String(row[col]??'')===String(input[col]??''))):null;const id=input.id||prior?.id||uuid();return {...(prior||{}),...clone(input),id,created_at:input.created_at||prior?.created_at||new Date().toISOString(),updated_at:new Date().toISOString()};});
       rows.forEach(x=>map.set(x.id,{...(map.get(x.id)||{}),...x}));await putMany(table,rows);changed=rows;
      }else{
       const existing=await all(table),matched=existing.filter(row=>matches(row,ops));
       if(write.type==='update'){changed=matched.map(row=>({...row,...clone(write.value),updated_at:new Date().toISOString()}));await putMany(table,changed);}
       else{changed=matched;for(const row of matched)await api.remove(table,row.id||row._local_key);}
      }
-     await enqueue({kind:'table_mutation',table,operation:write.type,payload:clone(write.value),filters:ops.filter(o=>['eq','neq','gt','gte','lt','lte','is','not','match','in','or','filter'].includes(o.type)),branch_id:changed[0]?.branch_id||null});
+     await enqueue({kind:'table_mutation',table,operation:write.type,payload:clone(write.value),options:clone(write.options||{}),filters:ops.filter(o=>['eq','neq','gt','gte','lt','lte','is','not','match','in','or','filter'].includes(o.type)),branch_id:changed[0]?.branch_id||null});
      return shape(changed,ops);
     }
     let rows=await all(table);rows=rows.filter(row=>matches(row,ops));
@@ -283,7 +283,7 @@
    if(prop==='finally')return fn=>chain.then(v=>Promise.resolve(fn()).then(()=>v),e=>Promise.resolve(fn()).then(()=>{throw e;}));
    return (...args)=>{
     if(prop==='select'){selected=String(args[0]||'*');query=query.select(...args);ops.push({type:'select',columns:selected});}
-    else if(prop==='insert'||prop==='upsert'){write={type:prop,value:args[0]};query=query[prop](...args);ops.push(write);}
+    else if(prop==='insert'||prop==='upsert'){write={type:prop,value:args[0],options:args[1]||{}};query=query[prop](...args);ops.push(write);}
     else if(prop==='update'){write={type:'update',value:args[0]};query=query.update(...args);ops.push(write);}
     else if(prop==='delete'){write={type:'delete'};query=query.delete(...args);ops.push(write);}
     else if(prop==='eq'){query=query.eq(...args);ops.push({type:'eq',column:args[0],value:args[1]});}
