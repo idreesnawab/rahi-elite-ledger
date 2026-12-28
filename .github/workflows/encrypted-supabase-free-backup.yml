@@ -112,6 +112,9 @@ jobs:
           test -s "$VERIFY_DIR/roles.sql"
           test -s "$VERIFY_DIR/schema.sql"
           test -s "$VERIFY_DIR/data.sql"
+          test -s "$VERIFY_DIR/auth-data.sql"
+          grep -q '^COPY auth.users ' "$VERIFY_DIR/auth-data.sql"
+          grep -q '^COPY auth.identities ' "$VERIFY_DIR/auth-data.sql"
           # Supabase platform event triggers are managed outside the application
           # schema and cannot run in a plain PostgreSQL container.
           python3 - "$VERIFY_DIR/schema.sql" <<'PY'
