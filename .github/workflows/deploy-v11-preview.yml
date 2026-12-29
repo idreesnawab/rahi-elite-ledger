@@ -9,6 +9,7 @@ on:
       - "offline-db.js"
       - "service-worker.js"
       - "rahi-elite-logo*"
+      - "_headers"
       - ".github/workflows/deploy-v11-preview.yml"
   workflow_dispatch:
 
@@ -42,6 +43,7 @@ jobs:
           mkdir -p dist
           cp index.html offline-db.js service-worker.js dist/
           cp rahi-elite-logo* dist/ 2>/dev/null || true
+          cp _headers dist/
 
       - name: Publish isolated Netlify draft preview
         env:
