@@ -195,8 +195,11 @@
        for(const id of ids){const res=await client.from(table).delete().eq('id',id);if(res.error)throw res.error;}
       }else if(item.operation==='update'){
        for(let i=0;i<ids.length;i++){const res=await client.from(table).update(item.payload).eq('id',ids[i]);if(res.error)throw res.error;}
-      }else{
-       if(toInsert.length){const res=item.operation==='upsert'?await client.from(table).upsert(toInsert,item.options||{}):await client.from(table).insert(toInsert);if(res.error)throw res.error;}
+      }else if(item.operation==='upsert'){
+       for(let i=0;i<ids.length;i++)if(expected[i]){const res=await client.from(table).update(payload[i]).eq('id',ids[i]);if(res.error)throw res.error;}
+       if(toInsert.length){const res=await client.from(table).upsert(toInsert,item.options||{});if(res.error)throw res.error;}
+      }else if(toInsert.length){
+       const res=await client.from(table).insert(toInsert);if(res.error)throw res.error;
       }
       item.status='synced';item.synced_at=new Date().toISOString();item.server_verified=true;await api.updateMutation(item);synced++;
      }else if(item.kind==='rpc'){
