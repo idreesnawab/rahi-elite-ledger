@@ -3,6 +3,7 @@ const fs=require('fs');
 const source=fs.readFileSync('offline-db.js','utf8');
 const app=fs.readFileSync('index.html','utf8');
 const serviceWorker=fs.readFileSync('service-worker.js','utf8');
+const headers=fs.readFileSync('_headers','utf8');
 const required=[
  "DB_VERSION=3",
  "function scopeRows(table,rows,ctx)",
@@ -31,4 +32,5 @@ if(!serviceWorker.includes('rahi-elite-v11-shell-v10'))throw new Error('Offline 
 for(const token of ['پہلی بار لاگ اِن کرنے کے لیے انٹرنیٹ کنکشن ضروری ہے۔','Pending changes remain saved locally and have not been uploaded.','Auto-sync enabled'])if(!app.includes(token))throw new Error('Offline UI safeguard missing: '+token);
 for(const token of ["cacheCoverage:async(branchId,tables)","branch_cache:","const transferOr=ops.find","await api.setMeta('branch_cache:"])if(!source.includes(token))throw new Error('Offline cache coverage safeguard missing: '+token);
 for(const token of ["Offline report unavailable: this device does not have a verified complete cache","Complete backup stopped: verified branch cache is missing","snapshot_source:navigator.onLine?'online-server-plus-local-cache':'verified-offline-local-cache'","pending_operations:pendingLocal","restore will NOT replay them","if(!window.jspdf?.jsPDF){","Then choose “Save as PDF” to create the voucher offline","async function printReports()","async function downloadReportCsv()","async function printSupplierStatement()","supplier_payment_statement","async function runAccountingReconciliation()","async function exportReconciliationCsv()","async function printReconciliation()"])if(!app.includes(token))throw new Error('Offline PDF/report/backup safeguard missing: '+token);
-console.log('Offline DB static safeguards, branch permissions, accounting RPC coverage, cache completeness, offline PDF fallback, reports and backup guards passed.');
+for(const token of ['Strict-Transport-Security:','X-Content-Type-Options: nosniff','X-Frame-Options: DENY','Referrer-Policy: strict-origin-when-cross-origin','frame-ancestors \'none\'','https://imnzvupmnjgfbqvmihdj.supabase.co','https://api.pwnedpasswords.com','/service-worker.js','Cache-Control: no-cache'])if(!headers.includes(token))throw new Error('HTTP security header missing: '+token);
+console.log('Offline DB static safeguards, branch permissions, accounting RPC coverage, cache completeness, offline PDF fallback, reports, backups and HTTP security headers passed.');
