@@ -134,7 +134,7 @@ const db=api.wrapClient(client);
  assert.ok(rawQueue.length>0&&rawQueue.every(x=>x.__rahi_encrypted_v1),'all outbox rows must be encrypted');
  assert.deepEqual(await api.all('customers'),beforeEncrypt,'migration must preserve all customer records');
  api.lock();
- await assert.rejects(api.unlock('incorrect-offline-passphrase'),/Incorrect local passphrase/,'wrong passphrase must be rejected');
+ await assert.rejects(api.unlock('incorrect-offline-passphrase'),/Incorrect passphrase/,'wrong passphrase must be rejected');
  await assert.rejects(api.all('customers'),/Offline database is locked/,'locked database must not reveal local records');
  const unlocked=await api.unlock(passphrase);
  assert.equal(unlocked.migrated,false,'reopening with the correct passphrase must not re-run migration');
