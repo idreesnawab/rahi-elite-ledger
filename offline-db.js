@@ -139,18 +139,18 @@
     const ctx=await localContext(client);if(!ctx)return {data:null,error:{message:'Offline access requires a previously authenticated session.'}};
     if(!ctx.owner){const suppliers=await all('suppliers'),visible=suppliers.filter(x=>ctx.allowed.has(x.branch_id));ctx.supplierIds=new Set(visible.map(x=>x.id));ctx.supplierBranches=new Map(visible.map(x=>[x.id,x.branch_id]));}
     if(write){
-     let changed=[];
+     let changed=[],before=[];
      if(write.type==='insert'||write.type==='upsert'){
       const incoming=Array.isArray(write.value)?write.value:[write.value],existing=await all(table),map=new Map(existing.map(x=>[x.id,x])),conflict=(write.options?.onConflict||'id').split(',').map(x=>x.trim()).filter(Boolean);
-      const rows=incoming.map(input=>{const prior=write.type==='upsert'?existing.find(row=>conflict.every(col=>String(row[col]??'')===String(input[col]??''))):null;if(prior)assertLocalWrite(table,'update',prior,ctx,true);const id=input.id||prior?.id||uuid(),row={...(prior||{}),...clone(input),id,created_at:input.created_at||prior?.created_at||new Date().toISOString(),updated_at:new Date().toISOString()};assertLocalWrite(table,write.type,row,ctx,!!prior);return row;});
+      const rows=incoming.map(input=>{const prior=write.type==='upsert'?existing.find(row=>conflict.every(col=>String(row[col]??'')===String(input[col]??''))):null;before.push(prior?clone(prior):null);if(prior)assertLocalWrite(table,'update',prior,ctx,true);const id=input.id||prior?.id||uuid(),row={...(prior||{}),...clone(input),id,created_at:input.created_at||prior?.created_at||new Date().toISOString(),updated_at:new Date().toISOString()};assertLocalWrite(table,write.type,row,ctx,!!prior);return row;});
       rows.forEach(x=>map.set(x.id,{...(map.get(x.id)||{}),...x}));changed=rows;
      }else{
       const existing=scopeRows(table,await all(table),ctx),matched=existing.filter(row=>matches(row,ops));
-      matched.forEach(row=>assertLocalWrite(table,write.type,row,ctx,true));
+      matched.forEach(row=>assertLocalWrite(table,write.type,row,ctx,true));before=matched.map(clone);
       if(write.type==='update'){changed=matched.map(row=>{const updated={...row,...clone(write.value),updated_at:new Date().toISOString()};assertLocalWrite(table,'update',updated,ctx,true);return updated;});}
       else{changed=matched;}
      }
-     const mutation={mutation_id:'local-'+uuid(),kind:'table_mutation',table,operation:write.type,payload:clone(['insert','upsert'].includes(write.type)?changed:write.value),options:clone(write.options||{}),record_ids:changed.map(row=>row.id||row._local_key),filters:ops.filter(o=>['eq','neq','gt','gte','lt','lte','is','not','match','in','or','filter'].includes(o.type)),branch_id:changed[0]?.branch_id||null,status:'pending',created_at:new Date().toISOString(),attempts:0};
+     const mutation={mutation_id:'local-'+uuid(),kind:'table_mutation',table,operation:write.type,payload:clone(['insert','upsert'].includes(write.type)?changed:write.value),expected_records:before,options:clone(write.options||{}),record_ids:changed.map(row=>row.id||row._local_key),filters:ops.filter(o=>['eq','neq','gt','gte','lt','lte','is','not','match','in','or','filter'].includes(o.type)),branch_id:changed[0]?.branch_id||null,status:'pending',created_at:new Date().toISOString(),attempts:0};
      await runTx([table,'outbox'],'readwrite',stores=>{if(write.type==='delete')changed.forEach(row=>stores[table].delete(row.id||row._local_key));else changed.forEach(row=>stores[table].put(keyRecord(table,clone(row))));stores.outbox.put(mutation);});
      try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}
      return shape(changed,ops);
@@ -161,6 +161,59 @@
     return shape(rows,ops);
    }catch(e){return {data:null,error:{message:e.message||String(e)}};}
   },
+  outbox:async()=>runTx(['outbox'],'readonly',s=>request(s.outbox.getAll())),
+  syncOutbox:async(client)=>{
+   if(!navigator.onLine)return {synced:0,pending:0,conflicts:0,failed:0,offline:true};
+   const auth=await client.auth.getSession(),uid=auth?.data?.session?.user?.id;if(!uid)return {error:'Authentication required'};
+   const rows=(await api.outbox()).filter(x=>x.status==='pending').sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
+   let synced=0,conflicts=0,failed=0,pendingCount=0;
+   const stable=value=>{if(value===null||typeof value!=='object')return JSON.stringify(value);if(Array.isArray(value))return '['+value.map(stable).join(',')+']';return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+stable(value[k])).join(',')+'}';};
+   const network=e=>isNetworkError(e)||/timeout|temporarily unavailable|connection reset|502|503|504/i.test(String(e?.message||e));
+   for(const item of rows){
+    if(!navigator.onLine){pendingCount++;break;}
+    try{
+     if(item.kind==='table_mutation'){
+      const table=item.table,ids=item.record_ids||[],payload=Array.isArray(item.payload)?item.payload:[item.payload],expected=item.expected_records||[];
+      if(!TABLES.includes(table)||['profiles','branches','branch_memberships','branch_member_permissions','backup_history','branch_transfers','supplier_ledger_summary','supplier_payment_statement'].includes(table))throw new Error('This table is not allowed for automatic offline replay; owner review is required.');
+      let conflict=null;
+      for(let i=0;i<ids.length;i++){
+       const id=ids[i],prior=expected[i]??null,desired=payload[i]??null;
+       const currentRes=await client.from(table).select('*').eq('id',id).maybeSingle();
+       if(currentRes.error)throw currentRes.error;
+       const current=currentRes.data;
+       if(item.operation==='insert'&&!prior){
+        if(current){if(stable(current)!==stable(desired))conflict={record_id:id,server:current,local:desired};}
+        continue;
+       }
+       if(!prior){conflict={record_id:id,reason:'Missing original server snapshot'};break;}
+       if(!current||stable(current)!==stable(prior)){conflict={record_id:id,server:current||null,base:prior,local:item.operation==='delete'?null:(item.operation==='update'?{...prior,...item.payload}:desired)};break;}
+      }
+      if(conflict){item.status='conflict';item.conflict=conflict;item.updated_at=new Date().toISOString();await api.updateMutation(item);conflicts++;continue;}
+      if(item.operation==='delete'){
+       for(const id of ids){const res=await client.from(table).delete().eq('id',id);if(res.error)throw res.error;}
+      }else if(item.operation==='update'){
+       for(let i=0;i<ids.length;i++){const res=await client.from(table).update(item.payload).eq('id',ids[i]);if(res.error)throw res.error;}
+      }else{
+       const res=item.operation==='upsert'?await client.from(table).upsert(payload,item.options||{}):await client.from(table).insert(payload);
+       if(res.error)throw res.error;
+      }
+      item.status='synced';item.synced_at=new Date().toISOString();item.server_verified=true;await api.updateMutation(item);synced++;
+     }else if(item.kind==='rpc'){
+      const safe=['receive_customer_payment','refund_customer_payment','pay_supplier_bill'];
+      if(!safe.includes(item.rpc_name)||!item.payload?.p_request_id)throw new Error('Queued accounting action has no server-enforced idempotency key. It was preserved for owner review and was not replayed.');
+      const result=await client.rpc(item.rpc_name,item.payload);
+      if(result.error)throw result.error;
+      item.status='synced';item.synced_at=new Date().toISOString();item.server_verified=true;item.server_result=result.data;await api.updateMutation(item);synced++;
+     }else throw new Error('Unknown queued operation; preserved for review.');
+    }catch(e){
+     if(network(e)){item.attempts=(item.attempts||0)+1;item.last_error=String(e.message||e);item.next_retry_at=new Date(Date.now()+Math.min(300000,1000*Math.pow(2,Math.min(item.attempts,8)))).toISOString();await api.updateMutation(item);pendingCount++;break;}
+     item.status='failed';item.last_error=String(e.message||e);item.updated_at=new Date().toISOString();await api.updateMutation(item);failed++;
+    }
+   }
+   try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}
+   return {synced,pending:pendingCount+((await api.pending()).length),conflicts,failed};
+  },
+  syncSummary:async()=>{const rows=await api.outbox();return {pending:rows.filter(x=>x.status==='pending').length,synced:rows.filter(x=>x.status==='synced').length,conflicts:rows.filter(x=>x.status==='conflict').length,failed:rows.filter(x=>x.status==='failed').length};},
   refreshSupplierViews:async()=>{
    const [suppliers,bills,payments]=await Promise.all([all('suppliers'),all('supplier_bills'),all('supplier_payments')]);
    const summaries=[],statement=[];
