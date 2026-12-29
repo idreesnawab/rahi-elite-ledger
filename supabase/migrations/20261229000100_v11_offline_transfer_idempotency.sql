@@ -9,7 +9,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS cashbook_transfers_request_id_uidx
 CREATE OR REPLACE FUNCTION public.create_cashbook_transfer_idempotent(
  p_branch_id uuid,p_date date,p_amount numeric,p_currency text,
  p_from_type text,p_from_name text,p_to_type text,p_to_name text,
- p_reference text,p_notes text,p_request_id uuid
+ p_reference text,p_notes text,p_request_id uuid,p_expense_transaction_id uuid,p_income_transaction_id uuid
 ) RETURNS uuid
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, public
@@ -19,7 +19,7 @@ DECLARE
  v_date date; v_currency text;
 BEGIN
  IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;
- IF p_request_id IS NULL THEN RAISE EXCEPTION 'Transfer request ID required'; END IF;
+ IF p_request_id IS NULL OR p_expense_transaction_id IS NULL OR p_income_transaction_id IS NULL OR p_expense_transaction_id=p_income_transaction_id THEN RAISE EXCEPTION 'Stable transfer and ledger IDs required'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended(p_request_id::text,0));
  SELECT * INTO v_existing FROM public.cashbook_transfers WHERE request_id=p_request_id;
  IF FOUND THEN
@@ -50,13 +50,13 @@ BEGIN
  IF v_from_name IS NULL OR v_to_name IS NULL THEN RAISE EXCEPTION 'Bank account names are required'; END IF;
  IF p_from_type=p_to_type AND lower(v_from_name)=lower(v_to_name) THEN RAISE EXCEPTION 'Choose two different accounts'; END IF;
  v_date:=coalesce(p_date,current_date);
- INSERT INTO public.cashbook_transfers(branch_id,transfer_date,amount,currency,from_account_type,from_account_name,to_account_type,to_account_name,reference,notes,created_by,request_id)
- VALUES(p_branch_id,v_date,p_amount,v_currency,p_from_type,v_from_name,p_to_type,v_to_name,nullif(trim(p_reference),''),nullif(trim(p_notes),''),auth.uid(),p_request_id)
+ INSERT INTO public.cashbook_transfers(id,branch_id,transfer_date,amount,currency,from_account_type,from_account_name,to_account_type,to_account_name,reference,notes,created_by,request_id)
+ VALUES(p_request_id,p_branch_id,v_date,p_amount,v_currency,p_from_type,v_from_name,p_to_type,v_to_name,nullif(trim(p_reference),''),nullif(trim(p_notes),''),auth.uid(),p_request_id)
  RETURNING id INTO v_id;
- INSERT INTO public.transactions(type,amount,currency,transaction_date,description,category,branch_id,account_type,account_name,reference,cashbook_transfer_id)
- VALUES('Expense',p_amount,v_currency,v_date,'Transfer to '||v_to_name,'Cash/Bank Transfer',p_branch_id,p_from_type,v_from_name,nullif(trim(p_reference),''),v_id);
- INSERT INTO public.transactions(type,amount,currency,transaction_date,description,category,branch_id,account_type,account_name,reference,cashbook_transfer_id)
- VALUES('Income',p_amount,v_currency,v_date,'Transfer from '||v_from_name,'Cash/Bank Transfer',p_branch_id,p_to_type,v_to_name,nullif(trim(p_reference),''),v_id);
+ INSERT INTO public.transactions(id,type,amount,currency,transaction_date,description,category,branch_id,account_type,account_name,reference,cashbook_transfer_id)
+ VALUES(p_expense_transaction_id,'Expense',p_amount,v_currency,v_date,'Transfer to '||v_to_name,'Cash/Bank Transfer',p_branch_id,p_from_type,v_from_name,nullif(trim(p_reference),''),v_id);
+ INSERT INTO public.transactions(id,type,amount,currency,transaction_date,description,category,branch_id,account_type,account_name,reference,cashbook_transfer_id)
+ VALUES(p_income_transaction_id,'Income',p_amount,v_currency,v_date,'Transfer from '||v_from_name,'Cash/Bank Transfer',p_branch_id,p_to_type,v_to_name,nullif(trim(p_reference),''),v_id);
  RETURN v_id;
 END;
 $function$;
@@ -145,10 +145,44 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.create_cashbook_transfer_idempotent(uuid,date,numeric,text,text,text,text,text,text,text,uuid) FROM PUBLIC,anon;
-GRANT EXECUTE ON FUNCTION public.create_cashbook_transfer_idempotent(uuid,date,numeric,text,text,text,text,text,text,text,uuid) TO authenticated;
+REVOKE ALL ON FUNCTION public.create_cashbook_transfer_idempotent(uuid,date,numeric,text,text,text,text,text,text,text,uuid,uuid,uuid) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.create_cashbook_transfer_idempotent(uuid,date,numeric,text,text,text,text,text,text,text,uuid,uuid,uuid) TO authenticated;
 REVOKE ALL ON FUNCTION public.v11_request_branch_transfer_idempotent(uuid,uuid,numeric,text,date,text,uuid) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.v11_request_branch_transfer_idempotent(uuid,uuid,numeric,text,date,text,uuid) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.v11_complete_branch_transfer_idempotent(
+ p_transfer_id uuid,p_expense_transaction_id uuid,p_income_transaction_id uuid
+) RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $function$
+DECLARE v_transfer public.branch_transfers%ROWTYPE; v_count integer;
+BEGIN
+ IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Authentication required'; END IF;
+ IF p_expense_transaction_id IS NULL OR p_income_transaction_id IS NULL OR p_expense_transaction_id=p_income_transaction_id THEN RAISE EXCEPTION 'Stable ledger IDs required'; END IF;
+ SELECT * INTO v_transfer FROM public.branch_transfers WHERE id=p_transfer_id FOR UPDATE;
+ IF NOT FOUND THEN RAISE EXCEPTION 'Transfer not found'; END IF;
+ IF NOT public.is_owner() AND NOT public.v11_is_manager_for_branch(v_transfer.from_branch_id) THEN RAISE EXCEPTION 'Source branch manager or owner required'; END IF;
+ SELECT count(*) INTO v_count FROM public.transactions WHERE transfer_id=p_transfer_id;
+ IF v_transfer.status='completed' THEN
+  IF v_count<>2 OR NOT EXISTS(SELECT 1 FROM public.transactions WHERE id=p_expense_transaction_id AND transfer_id=p_transfer_id AND type='Expense')
+   OR NOT EXISTS(SELECT 1 FROM public.transactions WHERE id=p_income_transaction_id AND transfer_id=p_transfer_id AND type='Income') THEN
+   RAISE EXCEPTION 'Completed transfer ledger pair does not match the original request';
+  END IF;
+  RETURN jsonb_build_object('success',true,'transfer_id',p_transfer_id,'expense_transaction_id',p_expense_transaction_id,'income_transaction_id',p_income_transaction_id,'status','completed','duplicate',true);
+ END IF;
+ IF v_transfer.status<>'approved' OR v_count<>0 THEN RAISE EXCEPTION 'Transfer must be approved and have no existing ledger entries'; END IF;
+ INSERT INTO public.transactions(id,type,category,description,amount,transaction_date,currency,branch_id,transfer_id)
+ VALUES(p_expense_transaction_id,'Expense','Branch Transfer','Transfer sent to branch '||v_transfer.to_branch_id::text,v_transfer.amount,v_transfer.transfer_date,v_transfer.currency,v_transfer.from_branch_id,p_transfer_id);
+ INSERT INTO public.transactions(id,type,category,description,amount,transaction_date,currency,branch_id,transfer_id)
+ VALUES(p_income_transaction_id,'Income','Branch Transfer','Transfer received from branch '||v_transfer.from_branch_id::text,v_transfer.amount,v_transfer.transfer_date,v_transfer.currency,v_transfer.to_branch_id,p_transfer_id);
+ UPDATE public.branch_transfers SET status='completed',completed_by=auth.uid(),updated_at=now() WHERE id=p_transfer_id;
+ RETURN jsonb_build_object('success',true,'transfer_id',p_transfer_id,'expense_transaction_id',p_expense_transaction_id,'income_transaction_id',p_income_transaction_id,'status','completed','duplicate',false);
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.v11_complete_branch_transfer_idempotent(uuid,uuid,uuid) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.v11_complete_branch_transfer_idempotent(uuid,uuid,uuid) TO authenticated;
+
 REVOKE ALL ON FUNCTION public.v11_approve_branch_transfer(uuid) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.v11_approve_branch_transfer(uuid) TO authenticated;
 REVOKE ALL ON FUNCTION public.v11_complete_branch_transfer(uuid) FROM PUBLIC,anon;
