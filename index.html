@@ -302,7 +302,8 @@ async function refreshOfflineStatus(){
 }
 window.addEventListener('online',()=>{refreshOfflineStatus();syncOfflineOutbox();});
 window.addEventListener('offline',refreshOfflineStatus);
-window.addEventListener('rahi-offline-queue-changed',refreshOfflineStatus);\ndocument.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')syncOfflineOutbox();});
+window.addEventListener('rahi-offline-queue-changed',refreshOfflineStatus);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')syncOfflineOutbox();});
 initOfflineFoundation();
 let customers=[],transactions=[],bookings=[],suppliers=[],invoices=[],payments=[],customerRefunds=[],vouchers=[],customerPaymentInProgress=false,customerRefundInProgress=false,supplierBills=[],supplierPayments=[],cashbookTransfers=[],supplierSummaries=[],supplierStatements=[],activeSupplier=null,supplierPaymentRequestId=null,restorePayload=null,tickets=[],visas=[];
 let v11Branches=[],v11Memberships=[],v11Profile=null,v11User=null,activeBranchId=null,v11Role='staff',v11CurrentPermissions={},umrahCases=[],umrahGroups=[],umrahPilgrims=[],umrahArrangements=[],activeUmrahCaseId=null,branchTransfers=[],currencyRates=[];
