@@ -38,6 +38,7 @@ BEGIN
    OR v_existing.notes IS DISTINCT FROM nullif(trim(p_notes),'') THEN
     RAISE EXCEPTION 'Transfer request ID was already used with different details';
   END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.transactions WHERE id=p_expense_transaction_id AND cashbook_transfer_id=v_existing.id AND type='Expense') OR NOT EXISTS(SELECT 1 FROM public.transactions WHERE id=p_income_transaction_id AND cashbook_transfer_id=v_existing.id AND type='Income') THEN RAISE EXCEPTION 'Transfer request ID was reused with different ledger IDs or incomplete ledger pair'; END IF;
   RETURN v_existing.id;
  END IF;
  IF NOT public.v11_has_permission(p_branch_id,'cashbook','add') THEN RAISE EXCEPTION 'Cashbook add permission required'; END IF;
