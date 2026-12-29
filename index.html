@@ -264,7 +264,7 @@ input,select,textarea{width:100%;padding:11px 12px;border:1px solid #d5dce5;bord
 <div class="notice">Owner-only account creation. Use a unique password of at least 12 characters and share it securely with the employee.</div>
 <div class="grid"><div><label>Full name</label><input id="teamName" maxlength="100"></div>
 <div><label>Email</label><input id="teamEmail" type="email"></div>
-<div><label>Initial password (12+ characters)</label><input id="teamPassword" type="password" minlength="12"></div>
+<div><label>Initial password (12+ characters)</label><input id="teamPassword" type="password" autocomplete="new-password" minlength="12"></div>
 <div><label>Role</label><select id="teamRole"><option value="manager">Manager</option><option value="staff">Staff</option></select></div>
 <div><label>Branch</label><select id="teamBranch"></select></div></div>
 <div class="actions"><button class="gold" onclick="createTeamMember()">Create Account</button><button class="light" onclick="loadTeamMembers()">Refresh Team</button></div>
@@ -418,10 +418,25 @@ async function loadTeamMembers(){
  const names=new Map((profiles||[]).map(p=>[p.id,p.full_name]));
  $('teamBody').innerHTML=(members||[]).map(m=>'<tr><td>'+esc(names.get(m.user_id)||'Team member')+'</td><td>'+esc(m.role)+'</td><td>'+(m.is_active?'Active':'Inactive')+'</td><td><button class="light" onclick="openMemberPermissions(\''+m.user_id+'\',\''+m.role+'\')">Manage Permissions</button></td></tr>').join('')||'<tr><td colspan="4">No team members assigned.</td></tr>';
 }
+async function checkLeakedPassword(password){
+ if(!password||!window.crypto?.subtle)throw new Error('Secure password verification is unavailable in this browser.');
+ const bytes=new TextEncoder().encode(password);
+ const digest=await crypto.subtle.digest('SHA-1',bytes);
+ const hex=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
+ const prefix=hex.slice(0,5),suffix=hex.slice(5);
+ const response=await fetch('https://api.pwnedpasswords.com/range/'+prefix,{method:'GET',headers:{'Add-Padding':'true'},cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
+ if(!response.ok)throw new Error('Could not verify this password against the compromised-password list. Please try again later.');
+ const matches=(await response.text()).split(/\\r?\\n/);
+ return matches.some(line=>line.split(':')[0]?.trim().toUpperCase()===suffix);
+}
 async function createTeamMember(){
  if(v11Role!=='owner')return message('Owner permission required.',true);
  const body={full_name:$('teamName').value.trim(),email:$('teamEmail').value.trim(),password:$('teamPassword').value,role:$('teamRole').value,branch_id:$('teamBranch').value||activeBranchId};
  if(!body.full_name||!body.email||body.password.length<12||!body.branch_id)return message('Complete all fields; password must be 12+ characters.',true);
+ try{
+  const compromised=await checkLeakedPassword(body.password);
+  if(compromised)return message('This password appears in known data breaches. Choose a different password.',true);
+ }catch(e){return message(e.message||'Password security check failed. Account was not created.',true);}
  const {data,error}=await db.functions.invoke('v11-create-team-member',{body});if(error||data?.error)return message(data?.error||error.message,true);
  $('teamName').value='';$('teamEmail').value='';$('teamPassword').value='';message('Account created and branch assigned.');await loadTeamMembers();
 }
