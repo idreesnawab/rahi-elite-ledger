@@ -80,7 +80,7 @@ input,select,textarea{width:100%;padding:11px 12px;border:1px solid #d5dce5;bord
 <header><div class="brand"><div class="brandmark"><img style="clip-path:inset(0 8%)" src="rahi-elite-logo-new.jpg" alt="RAHI ELITE TRAVEL AGENCY" /></div><div><h1>RAHI ELITE TRAVEL AGENCY</h1><p>LEDGER & MANAGEMENT • V11 MULTI-BRANCH</p></div></div></header>
 <div id="offlineStatus" class="offline-status" role="status">Offline storage: initializing…</div>
 <div id="offlineConflictPanel" class="hidden" style="max-width:1500px;margin:8px auto;padding:12px 18px;border:1px solid #d9a441;background:#fff8e8;border-radius:10px"></div>
-<section id="loginPanel" class="login-wrap"><div class="panel"><div class="login-brand"><div class="brandmark"><img style="clip-path:inset(0 8%)" src="rahi-elite-logo-new.jpg" alt="RAHI ELITE TRAVEL AGENCY" /></div><h2>Owner Login</h2><p class="muted">Secure agency management portal</p></div><label>Email</label><input id="email" type="email" autocomplete="username" placeholder="Owner email"><label>Password</label><input id="password" type="password" autocomplete="current-password" placeholder="Password"><button class="gold" style="width:100%" onclick="login()">Sign In</button><div id="loginMsg"></div></div></section>
+<section id="loginPanel" class="login-wrap"><div class="panel"><div class="login-brand"><div class="brandmark"><img style="clip-path:inset(0 8%)" src="rahi-elite-logo-new.jpg" alt="RAHI ELITE TRAVEL AGENCY" /></div><h2>Owner Login</h2><p class="muted">Secure agency management portal</p></div><label>Email</label><input id="email" type="email" autocomplete="username" placeholder="Owner email"><label>Password</label><input id="password" type="password" autocomplete="current-password" placeholder="Password"><button id="loginButton" class="gold" style="width:100%" onclick="login()">Sign In</button><div id="loginMsg"></div></div></section>
 <div id="app" class="shell hidden">
 <aside class="sidebar no-print"><div class="side-label">MAIN MENU</div>
 <button class="navbtn active" data-tab="dashboard" onclick="showTab('dashboard')"><span class="navico">⌂</span>Dashboard</button>
@@ -327,12 +327,25 @@ const $=id=>document.getElementById(id),money=n=>Number(n||0).toLocaleString('en
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function message(t,error=false){$('appMsg').className=error?'msg err':'msg';$('appMsg').textContent=t;}
 function showTab(tab){['dashboard','currency','customers','transactions','vouchers','bookings','tickets','visas','cashbook','transfers','umrah','suppliers','invoices','reports','reconciliation','backup','team'].forEach(x=>$(x+'Tab').classList.toggle('hidden',x!==tab));document.querySelectorAll('.navbtn[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));if(tab==='reports')renderReports();if(tab==='reconciliation')runAccountingReconciliation();if(tab==='currency'){renderCurrencyRates();renderCurrencyDashboard();convertCurrency();}if(tab==='cashbook')renderCashbook();if(tab==='vouchers')renderVouchers();if(tab==='backup'){renderBackupCounts();loadBackupHistory();}if(tab==='transfers')loadBranchTransfers();if(tab==='team')loadTeamMembers();}
+let loginInProgress=false;
 async function login(){
- if(!navigator.onLine){const {data:{session}}=await db.auth.getSession();if(session){await openApp();return;}$('loginMsg').className='msg err';$('loginMsg').textContent='First-time login needs internet. Connect once while online, then your saved session can open offline.';return;}
- const password=$('password').value;
- try{if(await checkLeakedPassword(password)){$('loginMsg').className='msg err';$('loginMsg').textContent='This password appears in known data breaches. Reset it in Supabase before signing in.';return;}}
- catch(e){$('loginMsg').className='msg';$('loginMsg').textContent='Compromised-password check is temporarily unavailable; continuing with Supabase authentication.';}
- const {error}=await db.auth.signInWithPassword({email:$('email').value.trim(),password});if(error){$('loginMsg').className='msg err';$('loginMsg').textContent=error.message;return;}await openApp();
+ if(loginInProgress)return;
+ const button=$('loginButton'),msg=$('loginMsg'),email=$('email').value.trim(),password=$('password').value;
+ if(!email||!password){msg.className='msg err';msg.textContent='Please enter both your email and password.';return;}
+ if(!navigator.onLine){const {data:{session}}=await db.auth.getSession();if(session){await openApp();return;}msg.className='msg err';msg.textContent='First-time login needs internet. Connect once while online, then your saved session can open offline.';return;}
+ loginInProgress=true;if(button){button.disabled=true;button.textContent='Signing in…';}
+ msg.className='msg';msg.textContent='Checking connection and signing in…';
+ try{
+  try{
+   if(await checkLeakedPassword(password)){msg.className='msg err';msg.textContent='This password appears in known data breaches. Reset it in Supabase before signing in.';return;}
+  }catch(e){msg.className='msg';msg.textContent='Password safety service did not respond; continuing securely with Supabase sign-in…';}
+  msg.className='msg';msg.textContent='Connecting to RAHI ELITE account…';
+  const {error}=await db.auth.signInWithPassword({email,password});
+  if(error){msg.className='msg err';msg.textContent=error.message;return;}
+  msg.className='msg';msg.textContent='Account verified. Unlocking this device…';
+  await openApp();
+ }catch(e){msg.className='msg err';msg.textContent='Sign-in could not finish: '+(e?.message||'Network or browser error. Please try again.');}
+ finally{loginInProgress=false;if(button){button.disabled=false;button.textContent='Sign In';}}
 }
 async function logout(){window.RahiOfflineDB?.lock?.();await db.auth.signOut();$('app').classList.add('hidden');$('loginPanel').classList.remove('hidden');}
 let offlineSyncRunning=false;
@@ -442,7 +455,8 @@ async function checkLeakedPassword(password){
  const digest=await crypto.subtle.digest('SHA-1',bytes);
  const hex=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
  const prefix=hex.slice(0,5),suffix=hex.slice(5);
- const response=await fetch('https://api.pwnedpasswords.com/range/'+prefix,{method:'GET',headers:{'Add-Padding':'true'},cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
+ const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),4000);
+ let response;try{response=await fetch('https://api.pwnedpasswords.com/range/'+prefix,{method:'GET',headers:{'Add-Padding':'true'},cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',signal:controller.signal});}finally{clearTimeout(timeout);}
  if(!response.ok)throw new Error('Could not verify this password against the compromised-password list. Please try again later.');
  const matches=(await response.text()).split(/\\r?\\n/);
  return matches.some(line=>line.split(':')[0]?.trim().toUpperCase()===suffix);
