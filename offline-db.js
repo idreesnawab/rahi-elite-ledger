@@ -171,6 +171,7 @@
    const network=e=>isNetworkError(e)||/timeout|temporarily unavailable|connection reset|502|503|504/i.test(String(e?.message||e));
    for(const item of rows){
     if(!navigator.onLine){pendingCount++;break;}
+    if(item.next_retry_at&&new Date(item.next_retry_at).getTime()>Date.now()){pendingCount++;continue;}
     try{
      if(item.kind==='table_mutation'){
       const table=item.table,ids=item.record_ids||[],payload=Array.isArray(item.payload)?item.payload:[item.payload],expected=item.expected_records||[];
