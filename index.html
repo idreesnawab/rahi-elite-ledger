@@ -328,24 +328,50 @@ function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&l
 function message(t,error=false){$('appMsg').className=error?'msg err':'msg';$('appMsg').textContent=t;}
 function showTab(tab){['dashboard','currency','customers','transactions','vouchers','bookings','tickets','visas','cashbook','transfers','umrah','suppliers','invoices','reports','reconciliation','backup','team'].forEach(x=>$(x+'Tab').classList.toggle('hidden',x!==tab));document.querySelectorAll('.navbtn[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));if(tab==='reports')renderReports();if(tab==='reconciliation')runAccountingReconciliation();if(tab==='currency'){renderCurrencyRates();renderCurrencyDashboard();convertCurrency();}if(tab==='cashbook')renderCashbook();if(tab==='vouchers')renderVouchers();if(tab==='backup'){renderBackupCounts();loadBackupHistory();}if(tab==='transfers')loadBranchTransfers();if(tab==='team')loadTeamMembers();}
 let loginInProgress=false;
+function showLoginMessage(text,error=false){
+ const node=$('loginMsg');
+ if(!node)return;
+ node.className=error?'msg err':'msg';
+ node.textContent=text;
+ node.setAttribute('role',error?'alert':'status');
+}
 async function login(){
  if(loginInProgress)return;
- const button=$('loginButton'),msg=$('loginMsg'),email=$('email').value.trim(),password=$('password').value;
- if(!email||!password){msg.className='msg err';msg.textContent='Please enter both your email and password.';return;}
- if(!navigator.onLine){const {data:{session}}=await db.auth.getSession();if(session){await openApp();return;}msg.className='msg err';msg.textContent='First-time login needs internet. Connect once while online, then your saved session can open offline.';return;}
- loginInProgress=true;if(button){button.disabled=true;button.textContent='Signing in…';}
- msg.className='msg';msg.textContent='Checking connection and signing in…';
+ const button=$('loginButton'),email=$('email')?.value?.trim()||'',password=$('password')?.value||'';
+ if(!email||!password){showLoginMessage('براہِ کرم Email اور Password دونوں درج کریں۔',true);return;}
+ if(!navigator.onLine){
+  try{const {data:{session}}=await db.auth.getSession();if(session){await openApp();return;}}catch(e){}
+  showLoginMessage('پہلی بار لاگ اِن کرنے کے لیے انٹرنیٹ کنکشن ضروری ہے۔',true);return;
+ }
+ loginInProgress=true;
+ if(button){button.disabled=true;button.textContent='Signing in…';}
+ showLoginMessage('اکاؤنٹ کی تصدیق ہو رہی ہے…');
  try{
-  try{
-   if(await checkLeakedPassword(password)){msg.className='msg err';msg.textContent='This password appears in known data breaches. Reset it in Supabase before signing in.';return;}
-  }catch(e){msg.className='msg';msg.textContent='Password safety service did not respond; continuing securely with Supabase sign-in…';}
-  msg.className='msg';msg.textContent='Connecting to RAHI ELITE account…';
-  const {error}=await db.auth.signInWithPassword({email,password});
-  if(error){msg.className='msg err';msg.textContent=error.message;return;}
-  msg.className='msg';msg.textContent='Account verified. Unlocking this device…';
+  // Do not make sign-in depend on a third-party password-breach lookup.
+  // Supabase must respond directly so invalid credentials are reported immediately.
+  const authPromise=db.auth.signInWithPassword({email,password});
+  const timeoutPromise=new Promise((_,reject)=>setTimeout(()=>reject(new Error('سرور سے جواب آنے میں دیر ہو رہی ہے۔ انٹرنیٹ چیک کر کے دوبارہ کوشش کریں۔')),15000));
+  const {data,error}=await Promise.race([authPromise,timeoutPromise]);
+  if(error){
+   const code=String(error.code||'').toLowerCase(),detail=String(error.message||'').toLowerCase();
+   if(code==='invalid_credentials'||detail.includes('invalid login credentials')||detail.includes('invalid email or password')){
+    showLoginMessage('غلط Email یا Password۔ براہِ کرم دوبارہ چیک کریں۔',true);
+   }else if(detail.includes('email not confirmed')){
+    showLoginMessage('اس اکاؤنٹ کی Email ابھی تصدیق شدہ نہیں ہے۔',true);
+   }else{
+    showLoginMessage('لاگ اِن ناکام: '+(error.message||'نامعلوم خرابی'),true);
+   }
+   return;
+  }
+  if(!data?.session){showLoginMessage('لاگ اِن مکمل نہیں ہوا؛ سرور نے فعال سیشن نہیں دیا۔',true);return;}
+  showLoginMessage('اکاؤنٹ درست ہے۔ آف لائن ڈیٹا کھولا جا رہا ہے…');
   await openApp();
- }catch(e){msg.className='msg err';msg.textContent='Sign-in could not finish: '+(e?.message||'Network or browser error. Please try again.');}
- finally{loginInProgress=false;if(button){button.disabled=false;button.textContent='Sign In';}}
+ }catch(e){
+  showLoginMessage(e?.message||'لاگ اِن نہیں ہو سکا۔ نیٹ ورک چیک کر کے دوبارہ کوشش کریں۔',true);
+ }finally{
+  loginInProgress=false;
+  if(button){button.disabled=false;button.textContent='Sign In';}
+ }
 }
 async function logout(){window.RahiOfflineDB?.lock?.();await db.auth.signOut();$('app').classList.add('hidden');$('loginPanel').classList.remove('hidden');}
 let offlineSyncRunning=false;
