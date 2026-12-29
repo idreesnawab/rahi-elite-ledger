@@ -126,7 +126,7 @@ BEGIN
  IF NOT FOUND THEN RAISE EXCEPTION 'Transfer not found'; END IF;
  IF NOT public.is_owner() AND NOT public.v11_is_manager_for_branch(v_transfer.from_branch_id) THEN RAISE EXCEPTION 'Source branch manager or owner required'; END IF;
  IF v_transfer.status='completed' THEN
-  SELECT count(*),min(id) FILTER (WHERE type='Expense'),min(id) FILTER (WHERE type='Income')
+  SELECT count(*),(array_agg(id) FILTER (WHERE type='Expense'))[1],(array_agg(id) FILTER (WHERE type='Income'))[1]
    INTO v_count,v_expense_id,v_income_id FROM public.transactions WHERE transfer_id=p_transfer_id;
   IF v_count<>2 OR v_expense_id IS NULL OR v_income_id IS NULL THEN RAISE EXCEPTION 'Completed transfer ledger pair is incomplete'; END IF;
   RETURN jsonb_build_object('success',true,'transfer_id',p_transfer_id,'expense_transaction_id',v_expense_id,'income_transaction_id',v_income_id,'status','completed','duplicate',true);
