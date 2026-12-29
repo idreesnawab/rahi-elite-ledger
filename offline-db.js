@@ -227,6 +227,7 @@
       item.status='synced';item.synced_at=new Date().toISOString();item.server_verified=true;await api.updateMutation(item);synced++;
      }else throw new Error('Unknown queued operation; preserved for review.');
     }catch(e){
+     if(e?.conflict){item.status='conflict';item.conflict=e.conflict;item.updated_at=new Date().toISOString();await api.updateMutation(item);conflicts++;continue;}
      if(network(e)){item.attempts=(item.attempts||0)+1;item.last_error=String(e.message||e);item.next_retry_at=new Date(Date.now()+Math.min(300000,1000*Math.pow(2,Math.min(item.attempts,8)))).toISOString();await api.updateMutation(item);pendingCount++;break;}
      item.status='failed';item.last_error=String(e.message||e);item.updated_at=new Date().toISOString();await api.updateMutation(item);failed++;
     }
