@@ -235,6 +235,32 @@
    try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}
    return {synced,pending:(await api.pending()).length,conflicts,failed};
   },
+  resolveConflict:async(mutationId,choice,client)=>{
+   const ctx=await localContext(client);if(!ctx?.owner)throw new Error('Only the owner can resolve offline sync conflicts.');
+   if(!['server','local'].includes(choice))throw new Error('Choose the server or local version.');
+   const item=(await api.outbox()).find(x=>x.mutation_id===mutationId);
+   if(!item||item.status!=='conflict'||!item.conflict)throw new Error('Conflict is no longer available.');
+   const c=item.conflict,table=c.table||item.table,id=c.record_id,server=c.server||null;
+   if(!TABLES.includes(table)||!id)throw new Error('Conflict record could not be identified.');
+   if(choice==='server'){
+    if(server)await api.put(table,server);else await api.remove(table,id);
+    item.status='resolved_server';item.resolved_at=new Date().toISOString();
+   }else{
+    if(item.kind==='table_mutation'){
+     const index=(item.record_ids||[]).indexOf(id);if(index<0)throw new Error('Queued record could not be identified.');
+     item.expected_records=item.expected_records||[];
+     if(server){item.expected_records[index]=server;item.operation='update';item.payload=clone(c.local||item.payload);}
+     else if(c.local){item.operation='insert';item.payload=[clone(c.local)];item.expected_records=[null];item.record_ids=[id];}
+     else{item.status='resolved_server';item.resolved_at=new Date().toISOString();}
+    }else{
+     const index=(item.local_records||[]).findIndex(x=>x.table===table&&x.record?.id===id);if(index<0)throw new Error('Queued accounting record could not be identified.');
+     item.expected_records=item.expected_records||[];item.expected_records[index]=server;
+    }
+    if(item.status!=='resolved_server'){item.status='pending';item.conflict=null;item.attempts=0;delete item.next_retry_at;delete item.last_error;}
+   }
+   await api.updateMutation(item);try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}
+   return {status:item.status};
+  },
   syncSummary:async()=>{const rows=await api.outbox();return {pending:rows.filter(x=>x.status==='pending').length,synced:rows.filter(x=>x.status==='synced').length,conflicts:rows.filter(x=>x.status==='conflict').length,failed:rows.filter(x=>x.status==='failed').length};},
   refreshSupplierViews:async()=>{
    const [suppliers,bills,payments]=await Promise.all([all('suppliers'),all('supplier_bills'),all('supplier_payments')]);
