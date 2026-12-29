@@ -233,7 +233,7 @@
     }
    }
    try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}
-   return {synced,pending:pendingCount+((await api.pending()).length),conflicts,failed};
+   return {synced,pending:(await api.pending()).length,conflicts,failed};
   },
   syncSummary:async()=>{const rows=await api.outbox();return {pending:rows.filter(x=>x.status==='pending').length,synced:rows.filter(x=>x.status==='synced').length,conflicts:rows.filter(x=>x.status==='conflict').length,failed:rows.filter(x=>x.status==='failed').length};},
   refreshSupplierViews:async()=>{
