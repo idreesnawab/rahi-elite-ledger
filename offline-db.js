@@ -207,7 +207,7 @@
      }else if(item.kind==='rpc'){
       const idempotent=['receive_customer_payment','refund_customer_payment','pay_supplier_bill','create_cashbook_transfer_idempotent','v11_request_branch_transfer_idempotent','v11_approve_branch_transfer','v11_complete_branch_transfer'];
       if(idempotent.includes(item.rpc_name)){
-       if(!item.payload?.p_request_id)throw new Error('Queued accounting action has no server-enforced idempotency key.');
+       if(!item.payload?.p_request_id&&!item.payload?.p_transfer_id)throw new Error('Queued accounting action has no server-enforced idempotency key.');
        const result=await client.rpc(item.rpc_name,item.payload);if(result.error)throw result.error;
        item.server_result=result.data;
       }else{
