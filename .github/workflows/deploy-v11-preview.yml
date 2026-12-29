@@ -52,3 +52,5 @@ jobs:
             --site=a17e6d34-2cbc-4b36-a286-fae428b44416 \
             --alias=v11-development \
             --message="RAHI ELITE V11 development preview ${GITHUB_SHA}"
+
+# Retry deployment after repository secret setup.
