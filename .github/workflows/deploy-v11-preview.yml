@@ -1,0 +1,54 @@
+name: Deploy V11 development preview (never production)
+
+on:
+  push:
+    branches:
+      - v11-development
+    paths:
+      - "index.html"
+      - "offline-db.js"
+      - "service-worker.js"
+      - "rahi-elite-logo*"
+      - ".github/workflows/deploy-v11-preview.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rahi-v11-development-preview
+  cancel-in-progress: true
+
+jobs:
+  deploy-preview:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check required deployment credential
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+        run: |
+          if [ -z "$NETLIFY_AUTH_TOKEN" ]; then
+            echo "::error::GitHub repository secret NETLIFY_AUTH_TOKEN is not configured."
+            exit 1
+          fi
+
+      - name: Checkout development branch only
+        uses: actions/checkout@v4
+        with:
+          ref: v11-development
+
+      - name: Prepare minimal static preview
+        run: |
+          mkdir -p dist
+          cp index.html offline-db.js service-worker.js dist/
+          cp rahi-elite-logo* dist/ 2>/dev/null || true
+
+      - name: Publish isolated Netlify draft preview
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+        run: |
+          npx --yes netlify-cli@latest deploy \
+            --dir=dist \
+            --site=a17e6d34-2cbc-4b36-a286-fae428b44416 \
+            --alias=v11-development \
+            --message="RAHI ELITE V11 development preview ${GITHUB_SHA}"
