@@ -205,7 +205,7 @@
       }
       item.status='synced';item.synced_at=new Date().toISOString();item.server_verified=true;await api.updateMutation(item);synced++;
      }else if(item.kind==='rpc'){
-      const idempotent=['receive_customer_payment','refund_customer_payment','pay_supplier_bill'];
+      const idempotent=['receive_customer_payment','refund_customer_payment','pay_supplier_bill','create_cashbook_transfer_idempotent','v11_request_branch_transfer_idempotent','v11_approve_branch_transfer','v11_complete_branch_transfer'];
       if(idempotent.includes(item.rpc_name)){
        if(!item.payload?.p_request_id)throw new Error('Queued accounting action has no server-enforced idempotency key.');
        const result=await client.rpc(item.rpc_name,item.payload);if(result.error)throw result.error;
@@ -322,7 +322,7 @@
      const row={id,branch_id:branch,transfer_date:a.p_date||today,amount:amt,currency:cur,from_account_type:fromType,from_account_name:fromName,to_account_type:toType,to_account_name:toName,reference:a.p_reference||null,notes:a.p_notes||null,created_by:uid,created_at:now};
      const out=tx('Expense',amt,cur,a.p_date,'Transfer to '+toName,'Cash/Bank Transfer',branch,{account_type:fromType,account_name:fromName,reference:a.p_reference||null,cashbook_transfer_id:id});
      const inc=tx('Income',amt,cur,a.p_date,'Transfer from '+fromName,'Cash/Bank Transfer',branch,{account_type:toType,account_name:toName,reference:a.p_reference||null,cashbook_transfer_id:id});
-     return commit([{table:'cashbook_transfers',row},{table:'transactions',row:out},{table:'transactions',row:inc}],name,a,id);
+     return commit([{table:'cashbook_transfers',row},{table:'transactions',row:out},{table:'transactions',row:inc}],'create_cashbook_transfer_idempotent',{...a,p_request_id:id},id);
     }
     if(name==='create_supplier_bill'){
      const supplier=(await all('suppliers')).find(x=>x.id===a.p_supplier_id);if(!supplier)throw new Error('Supplier not found.');
@@ -384,7 +384,7 @@
      const from=a.p_from_branch_id,to=a.p_to_branch_id,amt=amount(a.p_amount),cur=currency(a.p_currency);
      if(!from||!to||from===to||!(owner||roleFor(from)==='manager')||!active(to))throw new Error('Source branch manager or owner and active destination branch are required.');
      const row={id,from_branch_id:from,to_branch_id:to,amount:amt,currency:cur,transfer_date:a.p_transfer_date||today,status:'pending',notes:a.p_notes||null,requested_by:uid,created_at:now,updated_at:now};
-     return commit([{table:'branch_transfers',row}],name,a,{success:true,transfer_id:id,status:'pending'});
+     return commit([{table:'branch_transfers',row}],'v11_request_branch_transfer_idempotent',{...a,p_transfer_id:id},{success:true,transfer_id:id,status:'pending'});
     }
     if(['v11_approve_branch_transfer','v11_complete_branch_transfer'].includes(name)){
      const transfer=(await all('branch_transfers')).find(x=>x.id===a.p_transfer_id);if(!transfer)throw new Error('Transfer not found.');
