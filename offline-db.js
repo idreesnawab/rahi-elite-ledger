@@ -282,7 +282,7 @@
    await api.updateMutation(item);try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}
    return {status:item.status};
   },
-  syncSummary:async()=>{const rows=await api.outbox();return {pending:rows.filter(x=>x.status==='pending').length,synced:rows.filter(x=>x.status==='synced').length,conflicts:rows.filter(x=>x.status==='conflict').length,failed:rows.filter(x=>x.status==='failed').length};},
+  syncSummary:async()=>{const saved=await api.getMeta('local_encryption_v1');if(saved?.value&&!encryptionKey)return {locked:true,pending:0,synced:0,conflicts:0,failed:0};const rows=await api.outbox();return {locked:false,pending:rows.filter(x=>x.status==='pending').length,synced:rows.filter(x=>x.status==='synced').length,conflicts:rows.filter(x=>x.status==='conflict').length,failed:rows.filter(x=>x.status==='failed').length};},
   refreshSupplierViews:async()=>{
    const [suppliers,bills,payments]=await Promise.all([all('suppliers'),all('supplier_bills'),all('supplier_payments')]);
    const summaries=[],statement=[];
