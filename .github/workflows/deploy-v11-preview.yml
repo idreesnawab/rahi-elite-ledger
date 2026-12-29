@@ -54,3 +54,5 @@ jobs:
             --message="RAHI ELITE V11 development preview ${GITHUB_SHA}"
 
 # Retry deployment after repository secret setup.
+
+# Trigger preview deployment for the login responsiveness fix.
