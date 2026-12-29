@@ -343,7 +343,18 @@ async function syncOfflineOutbox(){
  }catch(e){console.warn('Offline sync paused safely:',e);await refreshOfflineStatus();}
  finally{offlineSyncRunning=false;}
 }
-async function openApp(){const {data:{session}}=await db.auth.getSession();if(!session)return;v11User=session.user;$('loginPanel').classList.add('hidden');$('app').classList.remove('hidden');await loadV11Workspace();if(activeBranchId){await refreshAll();if(navigator.onLine)await syncOfflineOutbox();}}
+async function openApp(){
+ const {data:{session}}=await db.auth.getSession();if(!session)return;
+ try{
+  const saved=await window.RahiOfflineDB.getMeta('local_encryption_v1');
+  let pass=window.prompt(saved?.value?'Enter your RAHI ELITE offline-data passphrase to unlock this device.':'Create a local offline-data passphrase (minimum 12 characters). Keep it safe; it cannot be recovered.');
+  if(pass===null)return;
+  if(!saved?.value){const again=window.prompt('Confirm your new offline-data passphrase.');if(again===null)return;if(pass!==again){alert('Passphrases do not match. No data was changed.');return;}}
+  const result=await window.RahiOfflineDB.unlock(pass);pass=null;
+  if(result.migrated)alert('Offline data encryption enabled. '+result.records+' existing local records were protected.');
+ }catch(e){alert('Offline data could not be unlocked: '+(e.message||String(e)));return;}
+ v11User=session.user;$('loginPanel').classList.add('hidden');$('app').classList.remove('hidden');await loadV11Workspace();if(activeBranchId){await refreshAll();if(navigator.onLine)await syncOfflineOutbox();}
+}
 function v11ClientCan(module,action){
  if(v11Role==='owner')return true;
  const explicit=v11CurrentPermissions?.[module]?.[action];
