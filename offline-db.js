@@ -8,8 +8,27 @@
  const DB_NAME='rahi-elite-ledger-local', DB_VERSION=3;
  const TABLES=['profiles','branches','branch_memberships','branch_member_permissions','customers','transactions','bookings','suppliers','invoices','customer_payments','customer_refunds','vouchers','supplier_bills','supplier_payments','cashbook_transfers','currency_exchange_rates','tickets','visas','umrah_groups','umrah_cases','umrah_pilgrims','umrah_arrangements','branch_transfers','backup_history','supplier_ledger_summary','supplier_payment_statement'];
  const STORES=[...TABLES,'outbox','sync_meta'];
- let dbPromise;
+ let dbPromise,encryptionKey=null;
  const clone=x=>x==null?x:JSON.parse(JSON.stringify(x));
+ const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))),un64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+ async function deriveLocalKey(pass,salt){if(!crypto?.subtle)throw Error('Secure Web Crypto is unavailable.');const m=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:310000,hash:'SHA-256'},m,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);}
+ async function enc(value,key=encryptionKey){if(!key)throw Error('Offline database is locked.');const iv=crypto.getRandomValues(new Uint8Array(12)),data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(value)));return {iv:b64(iv),data:b64(data)};}
+ async function dec(value,key=encryptionKey){if(!key)throw Error('Offline database is locked.');const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(value.iv)},key,un64(value.data));return JSON.parse(new TextDecoder().decode(data));}
+ function keyMeta(store,row){if(store==='outbox')return {mutation_id:row.mutation_id,status:row.status,created_at:row.created_at};if(store==='supplier_ledger_summary'||store==='supplier_payment_statement')return {_local_key:row._local_key,branch_id:row.branch_id,updated_at:row.updated_at};return {id:row.id,branch_id:row.branch_id,updated_at:row.updated_at};}
+ async function seal(store,row){const full=keyRecord(store,clone(row)),c=await enc(full);return {...keyMeta(store,full),__rahi_encrypted_v1:true,__iv:c.iv,__data:c.data};}
+ async function reveal(row){return row?.__rahi_encrypted_v1?dec({iv:row.__iv,data:row.__data}):row;}
+ async function rawAll(store){return runTx([store],'readonly',s=>request(s[store].getAll()));}
+ async function unlockLocalData(pass){
+  if(typeof pass!=='string'||pass.length<12)throw Error('Passphrase must contain at least 12 characters.');
+  const saved=await api.getMeta('local_encryption_v1');
+  if(saved?.value){const key=await deriveLocalKey(pass,un64(saved.value.salt));try{const v=await dec(saved.value.verifier,key);if(v.marker!=='RAHI-ELITE-LOCAL-DB-V1')throw Error();}catch(_){throw Error('Incorrect passphrase. Offline data was not changed.');}
+   encryptionKey=key;for(const n of [...TABLES,'outbox']){const rows=await rawAll(n);if(rows.some(r=>!r.__rahi_encrypted_v1))throw Error('Incomplete encryption migration detected. Local records are locked for safety.');}return {migrated:false,encrypted:true};}
+  const salt=crypto.getRandomValues(new Uint8Array(16)),key=await deriveLocalKey(pass,salt),verifier=await enc({marker:'RAHI-ELITE-LOCAL-DB-V1'},key),names=[...TABLES,'outbox'],raw={},encrypted={};
+  for(const n of names){raw[n]=await rawAll(n);encrypted[n]=await Promise.all(raw[n].map(r=>seal(n,r)));}
+  const config={salt:b64(salt),verifier,algorithm:'AES-GCM-256',kdf:'PBKDF2-SHA-256',iterations:310000,version:1,created_at:new Date().toISOString()};
+  await runTx([...names,'sync_meta'],'readwrite',stores=>{for(const n of names){stores[n].clear();encrypted[n].forEach(r=>stores[n].put(r));}stores.sync_meta.put({key:'local_encryption_v1',value:config,updated_at:new Date().toISOString()});});
+  encryptionKey=key;return {migrated:true,encrypted:true,records:Object.values(raw).reduce((a,x)=>a+x.length,0)};
+ }
  const uuid=()=>crypto.randomUUID?crypto.randomUUID():('xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&3|8)).toString(16);}));
  function open(){
   if(dbPromise)return dbPromise;
@@ -41,9 +60,9 @@
   });
  }
  const keyRecord=(table,row)=>table==='supplier_ledger_summary'?{...row,_local_key:row._local_key||[row.supplier_id,row.currency||'PKR'].join('|')}:table==='supplier_payment_statement'?{...row,_local_key:row._local_key||[row.supplier_id,row.bill_id,row.entry_type,row.entry_date,row.debit||0,row.credit||0,row.notes||''].join('|')}:row;
- async function all(table){if(!TABLES.includes(table))throw new Error('Unsupported local table: '+table);return runTx([table],'readonly',s=>request(s[table].getAll()));}
- async function putMany(table,rows){if(!TABLES.includes(table))throw new Error('Unsupported local table: '+table);return runTx([table],'readwrite',s=>{rows.forEach(r=>s[table].put(keyRecord(table,clone(r))));});}
- async function replaceAll(table,rows){if(!TABLES.includes(table))throw new Error('Unsupported local table: '+table);return runTx([table],'readwrite',s=>{s[table].clear();rows.forEach(r=>s[table].put(keyRecord(table,clone(r))));});}
+ async function all(table){if(!TABLES.includes(table))throw new Error('Unsupported local table: '+table);return Promise.all((await rawAll(table)).map(reveal));}
+ async function putMany(table,rows){if(!TABLES.includes(table))throw Error('Unsupported local table: '+table);const p=await Promise.all(rows.map(r=>seal(table,r)));return runTx([table],'readwrite',s=>{p.forEach(r=>s[table].put(r));});}
+ async function replaceAll(table,rows){if(!TABLES.includes(table))throw Error('Unsupported local table: '+table);const p=await Promise.all(rows.map(r=>seal(table,r)));return runTx([table],'readwrite',s=>{s[table].clear();p.forEach(r=>s[table].put(r));});}
  async function cacheRows(table,rows){
   if(!TABLES.includes(table)||!rows?.length)return;
   const existing=await all(table),keyOf=r=>(table==='supplier_ledger_summary'||table==='supplier_payment_statement')?keyRecord(table,r)._local_key:r.id;
@@ -77,7 +96,7 @@
   else await cacheRows(table,rows);
   if(scopeBranch)await api.setMeta('branch_cache:'+scopeBranch+':'+table,{complete:true,record_count:rows.length,updated_at:new Date().toISOString()});
  }
- async function enqueue(item){const row={...clone(item),mutation_id:item.mutation_id||('local-'+uuid()),status:'pending',created_at:item.created_at||new Date().toISOString(),attempts:0};await runTx(['outbox'],'readwrite',s=>request(s.outbox.put(row)));try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}return row;}
+ async function enqueue(item){const row={...clone(item),mutation_id:item.mutation_id||('local-'+uuid()),status:'pending',created_at:item.created_at||new Date().toISOString(),attempts:0},p=await seal('outbox',row);await runTx(['outbox'],'readwrite',s=>request(s.outbox.put(p)));try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}return row;}
  const TABLE_MODULE={customers:'customers',transactions:'transactions',bookings:'bookings',suppliers:'suppliers',invoices:'invoices',customer_payments:'customer_payments',customer_refunds:'customer_refunds',vouchers:'vouchers',supplier_bills:'supplier_bills',supplier_payments:'supplier_payments',cashbook_transfers:'cashbook',currency_exchange_rates:'currency_rates',tickets:'tickets',visas:'visas',umrah_groups:'umrah_cases',umrah_cases:'umrah_cases',umrah_pilgrims:'umrah_cases',umrah_arrangements:'umrah_cases'};
  async function localContext(client){
   const auth=await client?.auth?.getSession?.(),user=auth?.data?.session?.user;if(!user?.id)return null;
@@ -120,14 +139,14 @@
   if(!ctx.can(branch,module,action))throw new Error('You do not have '+action+' permission for '+module+' in this branch. No changes were made.');
  }
  const api={
-  version:DB_VERSION,tables:TABLES.slice(),
+  version:DB_VERSION,tables:TABLES.slice(),isUnlocked:()=>!!encryptionKey,unlock:unlockLocalData,lock:()=>{encryptionKey=null;},
   ready:async()=>{const d=await open();return {name:DB_NAME,version:d.version,stores:Array.from(d.objectStoreNames)};},
   all,put:async(table,row)=>putMany(table,[row]),putMany,replaceAll,cacheRows,cacheOnlineRows,
   remove:async(table,id)=>runTx([table],'readwrite',s=>request(s[table].delete(id))),
   clear:async(table)=>runTx([table],'readwrite',s=>request(s[table].clear())),
   enqueue,
-  pending:async()=>runTx(['outbox'],'readonly',s=>request(s.outbox.index('status').getAll('pending'))),
-  updateMutation:async(row)=>runTx(['outbox'],'readwrite',s=>request(s.outbox.put(row))),
+  pending:async()=>Promise.all((await runTx(['outbox'],'readonly',s=>request(s.outbox.index('status').getAll('pending')))).map(reveal)),
+  updateMutation:async(row)=>{const p=await seal('outbox',row);return runTx(['outbox'],'readwrite',s=>request(s.outbox.put(p)));},
   setMeta:async(key,value)=>runTx(['sync_meta'],'readwrite',s=>request(s.sync_meta.put({key,value,updated_at:new Date().toISOString()}))),
   getMeta:async(key)=>runTx(['sync_meta'],'readonly',s=>request(s.sync_meta.get(key))),
   cacheCoverage:async(branchId,tables)=>{const rows=await Promise.all(tables.map(async table=>({table,...((await api.getMeta('branch_cache:'+branchId+':'+table))?.value||{})})));return {complete:rows.every(x=>x.complete===true),tables:rows};},
@@ -151,7 +170,8 @@
       else{changed=matched;}
      }
      const mutation={mutation_id:'local-'+uuid(),kind:'table_mutation',table,operation:write.type,payload:clone(['insert','upsert'].includes(write.type)?changed:write.value),expected_records:before,options:clone(write.options||{}),record_ids:changed.map(row=>row.id||row._local_key),filters:ops.filter(o=>['eq','neq','gt','gte','lt','lte','is','not','match','in','or','filter'].includes(o.type)),branch_id:changed[0]?.branch_id||null,status:'pending',created_at:new Date().toISOString(),attempts:0};
-     await runTx([table,'outbox'],'readwrite',stores=>{if(write.type==='delete')changed.forEach(row=>stores[table].delete(row.id||row._local_key));else changed.forEach(row=>stores[table].put(keyRecord(table,clone(row))));stores.outbox.put(mutation);});
+     const encRows=write.type==='delete'?[]:await Promise.all(changed.map(row=>seal(table,row))),encMutation=await seal('outbox',mutation);
+     await runTx([table,'outbox'],'readwrite',stores=>{if(write.type==='delete')changed.forEach(row=>stores[table].delete(row.id||row._local_key));else encRows.forEach(row=>stores[table].put(row));stores.outbox.put(encMutation);});
      try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}
      return shape(changed,ops);
     }
@@ -161,7 +181,7 @@
     return shape(rows,ops);
    }catch(e){return {data:null,error:{message:e.message||String(e)}};}
   },
-  outbox:async()=>runTx(['outbox'],'readonly',s=>request(s.outbox.getAll())),
+  outbox:async()=>Promise.all((await rawAll('outbox')).map(reveal)),
   syncOutbox:async(client)=>{
    if(!navigator.onLine)return {synced:0,pending:0,conflicts:0,failed:0,offline:true};
    const auth=await client.auth.getSession(),uid=auth?.data?.session?.user?.id;if(!uid)return {error:'Authentication required'};
@@ -299,7 +319,8 @@
     const commit=async(records,rpcName,rpcArgs,result)=>{
      const names=[...new Set([...records.map(x=>x.table),'outbox'])];
      const q=rpcQueue(rpcName,rpcArgs);q.tables=[...new Set([...records.map(x=>x.table),...(['create_supplier_bill','pay_supplier_bill'].includes(rpcName)?['supplier_ledger_summary','supplier_payment_statement']:[])])];q.local_records=records.map(x=>({table:x.table,record:clone(x.row)}));q.expected_records=await Promise.all(records.map(async x=>{const prior=(await all(x.table)).find(r=>r.id===x.row.id);return prior?clone(prior):null;}));q.branch_ids=[...new Set(records.flatMap(x=>[x.row.branch_id,x.row.from_branch_id,x.row.to_branch_id].filter(Boolean)))];
-     await runTx(names,'readwrite',stores=>{records.forEach(x=>stores[x.table].put(keyRecord(x.table,clone(x.row))));stores.outbox.put(q);});
+     const encRecords=await Promise.all(records.map(async x=>({table:x.table,row:await seal(x.table,x.row)}))),encQueue=await seal('outbox',q);
+     await runTx(names,'readwrite',stores=>{encRecords.forEach(x=>stores[x.table].put(x.row));stores.outbox.put(encQueue);});
      try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}
      return {data:result,error:null};
     };
