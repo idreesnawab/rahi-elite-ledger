@@ -15,16 +15,16 @@
  async function enc(value,key=encryptionKey){if(!key)throw Error('Offline database is locked.');const iv=crypto.getRandomValues(new Uint8Array(12)),data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(value)));return {iv:b64(iv),data:b64(data)};}
  async function dec(value,key=encryptionKey){if(!key)throw Error('Offline database is locked.');const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(value.iv)},key,un64(value.data));return JSON.parse(new TextDecoder().decode(data));}
  function keyMeta(store,row){if(store==='outbox')return {mutation_id:row.mutation_id,status:row.status,created_at:row.created_at};if(store==='supplier_ledger_summary'||store==='supplier_payment_statement')return {_local_key:row._local_key,branch_id:row.branch_id,updated_at:row.updated_at};return {id:row.id,branch_id:row.branch_id,updated_at:row.updated_at};}
- async function seal(store,row){const full=keyRecord(store,clone(row)),c=await enc(full);return {...keyMeta(store,full),__rahi_encrypted_v1:true,__iv:c.iv,__data:c.data};}
+ async function seal(store,row,key=encryptionKey){const full=keyRecord(store,clone(row));if(!key){const saved=await api.getMeta('local_encryption_v1');if(saved?.value)throw Error('Offline database is locked. Unlock before saving local changes.');return full;}const c=await enc(full,key);return {...keyMeta(store,full),__rahi_encrypted_v1:true,__iv:c.iv,__data:c.data};}
  async function reveal(row){return row?.__rahi_encrypted_v1?dec({iv:row.__iv,data:row.__data}):row;}
  async function rawAll(store){return runTx([store],'readonly',s=>request(s[store].getAll()));}
  async function unlockLocalData(pass){
   if(typeof pass!=='string'||pass.length<12)throw Error('Passphrase must contain at least 12 characters.');
   const saved=await api.getMeta('local_encryption_v1');
   if(saved?.value){const key=await deriveLocalKey(pass,un64(saved.value.salt));try{const v=await dec(saved.value.verifier,key);if(v.marker!=='RAHI-ELITE-LOCAL-DB-V1')throw Error();}catch(_){throw Error('Incorrect passphrase. Offline data was not changed.');}
-   encryptionKey=key;for(const n of [...TABLES,'outbox']){const rows=await rawAll(n);if(rows.some(r=>!r.__rahi_encrypted_v1))throw Error('Incomplete encryption migration detected. Local records are locked for safety.');}return {migrated:false,encrypted:true};}
+   for(const n of [...TABLES,'outbox']){const rows=await rawAll(n);if(rows.some(r=>!r.__rahi_encrypted_v1))throw Error('Incomplete encryption migration detected. Local records are locked for safety.');}encryptionKey=key;return {migrated:false,encrypted:true};}
   const salt=crypto.getRandomValues(new Uint8Array(16)),key=await deriveLocalKey(pass,salt),verifier=await enc({marker:'RAHI-ELITE-LOCAL-DB-V1'},key),names=[...TABLES,'outbox'],raw={},encrypted={};
-  for(const n of names){raw[n]=await rawAll(n);encrypted[n]=await Promise.all(raw[n].map(r=>seal(n,r)));}
+  for(const n of names){raw[n]=await rawAll(n);encrypted[n]=await Promise.all(raw[n].map(r=>seal(n,r,key)));}
   const config={salt:b64(salt),verifier,algorithm:'AES-GCM-256',kdf:'PBKDF2-SHA-256',iterations:310000,version:1,created_at:new Date().toISOString()};
   await runTx([...names,'sync_meta'],'readwrite',stores=>{for(const n of names){stores[n].clear();encrypted[n].forEach(r=>stores[n].put(r));}stores.sync_meta.put({key:'local_encryption_v1',value:config,updated_at:new Date().toISOString()});});
   encryptionKey=key;return {migrated:true,encrypted:true,records:Object.values(raw).reduce((a,x)=>a+x.length,0)};
