@@ -175,14 +175,16 @@
      if(item.kind==='table_mutation'){
       const table=item.table,ids=item.record_ids||[],payload=Array.isArray(item.payload)?item.payload:[item.payload],expected=item.expected_records||[];
       if(!TABLES.includes(table)||['profiles','branches','branch_memberships','branch_member_permissions','backup_history','branch_transfers','supplier_ledger_summary','supplier_payment_statement'].includes(table))throw new Error('This table is not allowed for automatic offline replay; owner review is required.');
-      let conflict=null;
+      let conflict=null,alreadyApplied=new Set(),toInsert=[];
       for(let i=0;i<ids.length;i++){
        const id=ids[i],prior=expected[i]??null,desired=payload[i]??null;
        const currentRes=await client.from(table).select('*').eq('id',id).maybeSingle();
        if(currentRes.error)throw currentRes.error;
        const current=currentRes.data;
-       if(item.operation==='insert'&&!prior){
-        if(current){if(stable(current)!==stable(desired))conflict={record_id:id,server:current,local:desired};}
+       if((item.operation==='insert'||item.operation==='upsert')&&!prior){
+        if(current){if(stable(current)===stable(desired))alreadyApplied.add(id);else conflict={record_id:id,server:current,local:desired};}
+        else toInsert.push(desired);
+        if(conflict)break;
         continue;
        }
        if(!prior){conflict={record_id:id,reason:'Missing original server snapshot'};break;}
@@ -194,8 +196,7 @@
       }else if(item.operation==='update'){
        for(let i=0;i<ids.length;i++){const res=await client.from(table).update(item.payload).eq('id',ids[i]);if(res.error)throw res.error;}
       }else{
-       const res=item.operation==='upsert'?await client.from(table).upsert(payload,item.options||{}):await client.from(table).insert(payload);
-       if(res.error)throw res.error;
+       if(toInsert.length){const res=item.operation==='upsert'?await client.from(table).upsert(toInsert,item.options||{}):await client.from(table).insert(toInsert);if(res.error)throw res.error;}
       }
       item.status='synced';item.synced_at=new Date().toISOString();item.server_verified=true;await api.updateMutation(item);synced++;
      }else if(item.kind==='rpc'){
