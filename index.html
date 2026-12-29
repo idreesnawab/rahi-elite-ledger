@@ -363,14 +363,34 @@ async function syncOfflineOutbox(){
  }catch(e){console.warn('Offline sync paused safely:',e);await refreshOfflineStatus();}
  finally{offlineSyncRunning=false;}
 }
+function requestOfflinePassphrase(firstTime){
+ return new Promise(resolve=>{
+  const old=document.getElementById('offlinePassphraseDialog');if(old)old.remove();
+  const overlay=document.createElement('div');overlay.id='offlinePassphraseDialog';
+  overlay.style.cssText='position:fixed;inset:0;z-index:20000;background:rgba(5,15,30,.82);display:flex;align-items:center;justify-content:center;padding:18px;box-sizing:border-box';
+  const panel=document.createElement('form');panel.style.cssText='width:min(100%,420px);background:#fff;border-radius:14px;padding:22px;box-shadow:0 18px 55px #0006;color:#10233f;font-family:Arial,sans-serif';
+  const title=document.createElement('h2');title.textContent=firstTime?'Create offline passphrase':'Unlock offline data';title.style.cssText='margin:0 0 10px;font-size:21px';
+  const note=document.createElement('p');note.textContent=firstTime?'Create a passphrase of at least 12 characters. Keep it safe; it cannot be recovered.':'Enter the offline passphrase saved on this device.';note.style.cssText='font-size:14px;line-height:1.5;color:#46566b';
+  const field=document.createElement('input');field.type='password';field.autocomplete='new-password';field.placeholder='Offline passphrase';field.required=true;field.minLength=12;field.style.cssText='width:100%;box-sizing:border-box;padding:13px;border:1px solid #aab5c3;border-radius:8px;font-size:16px;margin:8px 0';
+  const confirm=document.createElement('input');confirm.type='password';confirm.autocomplete='new-password';confirm.placeholder='Confirm passphrase';confirm.style.cssText=field.style.cssText;confirm.required=true;
+  const error=document.createElement('div');error.style.cssText='min-height:22px;color:#b42318;font-size:13px;margin:4px 0 10px';
+  const actions=document.createElement('div');actions.style.cssText='display:flex;gap:10px;margin-top:8px';
+  const submit=document.createElement('button');submit.type='submit';submit.textContent=firstTime?'Create & Open App':'Unlock & Open App';submit.style.cssText='flex:1;background:#b8862b;color:#fff;border:0;border-radius:8px;padding:13px 10px;font-weight:bold;font-size:14px';
+  const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';cancel.style.cssText='background:#edf0f4;color:#10233f;border:0;border-radius:8px;padding:13px 15px;font-weight:bold';
+  actions.append(submit,cancel);panel.append(title,note,field);if(firstTime)panel.append(confirm);panel.append(error,actions);overlay.append(panel);document.body.append(overlay);
+  const finish=value=>{overlay.remove();resolve(value)};
+  cancel.addEventListener('click',()=>finish(null));
+  panel.addEventListener('submit',event=>{event.preventDefault();const pass=field.value;if(pass.length<12){error.textContent='Passphrase must contain at least 12 characters.';return;}if(firstTime&&pass!==confirm.value){error.textContent='Passphrases do not match.';confirm.focus();return;}finish(pass);});
+  field.focus();
+ });
+}
 async function openApp(){
  const {data:{session}}=await db.auth.getSession();if(!session)return;
  try{
   const saved=await window.RahiOfflineDB.getMeta('local_encryption_v1');
-  let pass=window.prompt(saved?.value?'Enter your RAHI ELITE offline-data passphrase to unlock this device.':'Create a local offline-data passphrase (minimum 12 characters). Keep it safe; it cannot be recovered.');
-  if(pass===null)return;
-  if(!saved?.value){const again=window.prompt('Confirm your new offline-data passphrase.');if(again===null)return;if(pass!==again){alert('Passphrases do not match. No data was changed.');return;}}
-  const result=await window.RahiOfflineDB.unlock(pass);pass=null;
+  const pass=await requestOfflinePassphrase(!saved?.value);
+  if(pass===null){const msg=$('loginMsg');if(msg){msg.className='msg';msg.textContent='Sign-in succeeded, but offline data remains locked. Enter the offline passphrase to open the ledger.';}return;}
+  const result=await window.RahiOfflineDB.unlock(pass);
   if(result.migrated)alert('Offline data encryption enabled. '+result.records+' existing local records were protected.');
  }catch(e){alert('Offline data could not be unlocked: '+(e.message||String(e)));return;}
  v11User=session.user;$('loginPanel').classList.add('hidden');$('app').classList.remove('hidden');await refreshOfflineStatus();await loadV11Workspace();if(activeBranchId){await refreshAll();if(navigator.onLine)await syncOfflineOutbox();}
