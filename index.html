@@ -322,7 +322,8 @@ async function syncOfflineOutbox(){
   const result=await window.RahiOfflineDB.syncOutbox(db);
   await refreshOfflineStatus();
   if(result.synced&&activeBranchId)await refreshAll();
-  if(result.conflicts||result.failed)message('Offline sync: '+result.synced+' synced, '+result.conflicts+' conflict(s), '+result.failed+' failed. Conflicts and failed entries remain saved locally for review.',true);
+  if(result.pending)setTimeout(()=>syncOfflineOutbox(),15000);
+  if(result.conflicts||result.failed)message('Offline sync: '+result.synced+' synced, '+result.conflicts+' conflict(s), '+result.failed+' failed. Conflicts and failed entries remain saved locally for owner review.',true);
   else if(result.synced)message(result.synced+' offline change(s) verified and synchronized with the server.');
  }catch(e){console.warn('Offline sync paused safely:',e);await refreshOfflineStatus();}
  finally{offlineSyncRunning=false;}
