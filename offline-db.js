@@ -211,12 +211,12 @@
        const result=await client.rpc(item.rpc_name,item.payload);if(result.error)throw result.error;
        item.server_result=result.data;
       }else{
-       const direct=['create_cashbook_entry','create_cashbook_transfer','create_supplier_bill','create_v11_voucher','v11_request_branch_transfer','v11_approve_branch_transfer','v11_complete_branch_transfer'];
+       const direct=['create_cashbook_entry','create_supplier_bill','create_v11_voucher'];
        if(!direct.includes(item.rpc_name)||!Array.isArray(item.local_records)||!item.local_records.length)throw new Error('This queued accounting action requires a server idempotency RPC and remains preserved for owner review.');
        const expected=item.expected_records||[],changes=[];
        for(let i=0;i<item.local_records.length;i++){
         const entry=item.local_records[i],table=entry.table,record=entry.record,prior=expected[i]??null;
-        if(!['transactions','supplier_bills','vouchers','cashbook_transfers','branch_transfers'].includes(table))throw new Error('Restricted accounting table in offline replay.');
+        if(!['transactions','supplier_bills','vouchers'].includes(table))throw new Error('Restricted accounting table in offline replay.');
         const currentRes=await client.from(table).select('*').eq('id',record.id).maybeSingle();if(currentRes.error)throw currentRes.error;
         const current=currentRes.data;
         if(prior){if(!current||stable(current)!==stable(prior)){if(current&&stable(current)===stable(record))continue;throw Object.assign(new Error('Server record changed since offline snapshot; conflict preserved.'),{conflict:{record_id:record.id,table,server:current||null,base:prior,local:record}});}changes.push({table,record,operation:'update'});}
