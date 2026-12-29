@@ -8,7 +8,7 @@ ON CONFLICT(id) DO UPDATE SET is_active=true;
 DO $test$
 DECLARE
  v_cash uuid := 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
- v_branch uuid := 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+ v_branch uuid := 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
  v_id uuid; v_id2 uuid; v_count integer; v_result jsonb; v_rejected boolean := false;
 BEGIN
  v_id := public.create_cashbook_transfer_idempotent(
