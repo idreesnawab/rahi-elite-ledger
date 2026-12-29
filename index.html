@@ -297,6 +297,7 @@ async function refreshOfflineStatus(){
  const status=document.getElementById('offlineStatus');if(!status||!rahiLocalDbReady)return;
  try{
   const summary=await window.RahiOfflineDB.syncSummary(),count=summary.pending,online=navigator.onLine;
+  if(summary.locked){status.className='offline-status warn';status.textContent='Offline data encrypted • Unlock after login to view sync status.';return;}
   status.className='offline-status '+(count||summary.conflicts||summary.failed?'warn':'ready');
   status.textContent=(online?'Online':'Offline')+' • Pending: '+count+' • Synced: '+summary.synced+' • Conflicts: '+summary.conflicts+' • Failed: '+summary.failed+(online?' • Auto-sync enabled':' • Changes remain saved on this device.');
   await renderOfflineConflicts();
@@ -353,7 +354,7 @@ async function openApp(){
   const result=await window.RahiOfflineDB.unlock(pass);pass=null;
   if(result.migrated)alert('Offline data encryption enabled. '+result.records+' existing local records were protected.');
  }catch(e){alert('Offline data could not be unlocked: '+(e.message||String(e)));return;}
- v11User=session.user;$('loginPanel').classList.add('hidden');$('app').classList.remove('hidden');await loadV11Workspace();if(activeBranchId){await refreshAll();if(navigator.onLine)await syncOfflineOutbox();}
+ v11User=session.user;$('loginPanel').classList.add('hidden');$('app').classList.remove('hidden');await refreshOfflineStatus();await loadV11Workspace();if(activeBranchId){await refreshAll();if(navigator.onLine)await syncOfflineOutbox();}
 }
 function v11ClientCan(module,action){
  if(v11Role==='owner')return true;
