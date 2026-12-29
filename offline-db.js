@@ -249,7 +249,7 @@
     if(item.kind==='table_mutation'){
      const index=(item.record_ids||[]).indexOf(id);if(index<0)throw new Error('Queued record could not be identified.');
      item.expected_records=item.expected_records||[];
-     if(server){item.expected_records[index]=server;item.operation='update';item.payload=clone(c.local||item.payload);}
+     if(server){item.expected_records[index]=server;if(item.operation!=='delete'){item.operation='update';item.payload=clone(c.local||item.payload);}}
      else if(c.local){item.operation='insert';item.payload=[clone(c.local)];item.expected_records=[null];item.record_ids=[id];}
      else{item.status='resolved_server';item.resolved_at=new Date().toISOString();}
     }else{
