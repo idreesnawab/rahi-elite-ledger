@@ -27,6 +27,9 @@ function client(){
  await api.enqueue({mutation_id:'sync-conflict',kind:'table_mutation',table:'customers',operation:'update',record_ids:['c1'],payload:{name:'Local'},expected_records:[{id:'c1',branch_id:'b1',name:'Before',updated_at:'v1'}]});
  const conflict=await api.syncOutbox(client());assert.equal(conflict.conflicts,1);
  assert.equal(server.customers[0].name,'After');assert.equal((await api.outbox())[0].status,'conflict');
+ await api.put('profiles',{id:'owner',role:'owner'});await api.put('customers',server.customers[0]);
+ const resolved=await api.resolveConflict('sync-conflict','server',client());assert.equal(resolved.status,'resolved_server');
+ assert.equal((await api.all('customers')).find(x=>x.id==='c1').name,'After');
  await api.clear('outbox');
  await api.enqueue({mutation_id:'sync-insert',kind:'table_mutation',table:'customers',operation:'insert',record_ids:['c2'],payload:[{id:'c2',branch_id:'b1',name:'New'}],expected_records:[null]});
  const inserted=await api.syncOutbox(client());assert.equal(inserted.synced,1);assert.equal(server.customers.filter(x=>x.id==='c2').length,1);
