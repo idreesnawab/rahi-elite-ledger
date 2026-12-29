@@ -168,6 +168,7 @@
    const rows=(await api.outbox()).filter(x=>x.status==='pending').sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at)));
    let synced=0,conflicts=0,failed=0,pendingCount=0;
    const stable=value=>{if(value===null||typeof value!=='object')return JSON.stringify(value);if(Array.isArray(value))return '['+value.map(stable).join(',')+']';return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+stable(value[k])).join(',')+'}';};
+   const verify=async(table,id,expected)=>{const check=await client.from(table).select('*').eq('id',id).maybeSingle();if(check.error)throw check.error;if(expected===null){if(check.data)throw new Error('Server still contains a record expected to be deleted.');return;}if(!check.data)throw new Error('Server did not return the saved record after synchronization.');for(const key of Object.keys(expected))if(stable(check.data[key])!==stable(expected[key]))throw new Error('Server verification mismatch for '+table+'.'+key);};
    const network=e=>isNetworkError(e)||/timeout|temporarily unavailable|connection reset|502|503|504/i.test(String(e?.message||e));
    for(const item of rows){
     if(!navigator.onLine){pendingCount++;break;}
@@ -193,14 +194,14 @@
       }
       if(conflict){item.status='conflict';item.conflict=conflict;item.updated_at=new Date().toISOString();await api.updateMutation(item);conflicts++;continue;}
       if(item.operation==='delete'){
-       for(const id of ids){const res=await client.from(table).delete().eq('id',id);if(res.error)throw res.error;}
+       for(const id of ids){const res=await client.from(table).delete().eq('id',id);if(res.error)throw res.error;await verify(table,id,null);}
       }else if(item.operation==='update'){
-       for(let i=0;i<ids.length;i++){const res=await client.from(table).update(item.payload).eq('id',ids[i]);if(res.error)throw res.error;}
+       for(let i=0;i<ids.length;i++){const res=await client.from(table).update(item.payload).eq('id',ids[i]);if(res.error)throw res.error;await verify(table,ids[i],item.payload);}
       }else if(item.operation==='upsert'){
-       for(let i=0;i<ids.length;i++)if(expected[i]){const res=await client.from(table).update(payload[i]).eq('id',ids[i]);if(res.error)throw res.error;}
-       if(toInsert.length){const res=await client.from(table).upsert(toInsert,item.options||{});if(res.error)throw res.error;}
+       for(let i=0;i<ids.length;i++)if(expected[i]){const res=await client.from(table).update(payload[i]).eq('id',ids[i]);if(res.error)throw res.error;await verify(table,ids[i],payload[i]);}
+       if(toInsert.length){const res=await client.from(table).upsert(toInsert,item.options||{});if(res.error)throw res.error;for(const record of toInsert)await verify(table,record.id,record);}
       }else if(toInsert.length){
-       const res=await client.from(table).insert(toInsert);if(res.error)throw res.error;
+       const res=await client.from(table).insert(toInsert);if(res.error)throw res.error;for(const record of toInsert)await verify(table,record.id,record);
       }
       item.status='synced';item.synced_at=new Date().toISOString();item.server_verified=true;await api.updateMutation(item);synced++;
      }else if(item.kind==='rpc'){
@@ -222,7 +223,7 @@
         else if(current){if(stable(current)!==stable(record))throw Object.assign(new Error('Server record ID already exists with different content; conflict preserved.'),{conflict:{record_id:record.id,table,server:current,base:null,local:record}});}
         else changes.push({table,record,operation:'insert'});
        }
-       for(const change of changes){const res=change.operation==='update'?await client.from(change.table).update(change.record).eq('id',change.record.id):await client.from(change.table).insert(change.record);if(res.error)throw res.error;}
+       for(const change of changes){const res=change.operation==='update'?await client.from(change.table).update(change.record).eq('id',change.record.id):await client.from(change.table).insert(change.record);if(res.error)throw res.error;await verify(change.table,change.record.id,change.record);}
       }
       item.status='synced';item.synced_at=new Date().toISOString();item.server_verified=true;await api.updateMutation(item);synced++;
      }else throw new Error('Unknown queued operation; preserved for review.');
