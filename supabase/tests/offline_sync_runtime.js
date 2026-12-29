@@ -5,7 +5,7 @@ require('fake-indexeddb/auto');
 global.window=global;global.navigator={onLine:true};global.dispatchEvent=()=>true;global.addEventListener=()=>{};
 eval(fs.readFileSync('offline-db.js','utf8'));
 const api=global.RahiOfflineDB;
-const server={customers:[{id:'c1',branch_id:'b1',name:'Before',updated_at:'v1'}],invoices:[]};
+const server={customers:[{id:'c1',branch_id:'b1',name:'Before',updated_at:'v1'}],invoices:[],transactions:[]};
 function client(){
  const auth={getSession:async()=>({data:{session:{user:{id:'owner'}}}})};
  return {auth,rpc:async(name,args)=>({data:{ok:true,name,args},error:null}),from(table){
@@ -31,10 +31,13 @@ function client(){
  await api.enqueue({mutation_id:'sync-insert',kind:'table_mutation',table:'customers',operation:'insert',record_ids:['c2'],payload:[{id:'c2',branch_id:'b1',name:'New'}],expected_records:[null]});
  const inserted=await api.syncOutbox(client());assert.equal(inserted.synced,1);assert.equal(server.customers.filter(x=>x.id==='c2').length,1);
  await api.clear('outbox');
- await api.enqueue({mutation_id:'unsafe-rpc',kind:'rpc',rpc_name:'create_cashbook_entry',payload:{p_amount:10}});
+ await api.enqueue({mutation_id:'safe-direct-rpc',kind:'rpc',rpc_name:'create_cashbook_entry',payload:{p_amount:10},local_records:[{table:'transactions',record:{id:'tx-local',branch_id:'b1',type:'Income',amount:10}}],expected_records:[null]});
+ const direct=await api.syncOutbox(client());assert.equal(direct.synced,1);assert.equal(server.transactions.length,1);
+ await api.clear('outbox');
+ await api.enqueue({mutation_id:'unsafe-rpc',kind:'rpc',rpc_name:'create_cashbook_transfer',payload:{p_amount:10},local_records:[{table:'cashbook_transfers',record:{id:'ct1'}}],expected_records:[null]});
  const unsafe=await api.syncOutbox(client());assert.equal(unsafe.failed,1);assert.equal((await api.outbox())[0].status,'failed');
  await api.clear('outbox');
  await api.enqueue({mutation_id:'safe-rpc',kind:'rpc',rpc_name:'receive_customer_payment',payload:{p_request_id:'7b9e71c5-8f8b-4d3e-a6a7-6d4c8bba1111'}});
  const safe=await api.syncOutbox(client());assert.equal(safe.synced,1);
- console.log('Offline sync runtime: server-confirmed update, conflict preservation, duplicate-safe insert, idempotent RPC allowlist and unsafe RPC blocking passed.');
+ console.log('Offline sync runtime: server-confirmed update, conflict preservation, duplicate-safe insert, safe accounting replay, idempotent RPC and restricted-operation blocking passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
