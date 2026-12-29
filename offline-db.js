@@ -204,11 +204,27 @@
       }
       item.status='synced';item.synced_at=new Date().toISOString();item.server_verified=true;await api.updateMutation(item);synced++;
      }else if(item.kind==='rpc'){
-      const safe=['receive_customer_payment','refund_customer_payment','pay_supplier_bill'];
-      if(!safe.includes(item.rpc_name)||!item.payload?.p_request_id)throw new Error('Queued accounting action has no server-enforced idempotency key. It was preserved for owner review and was not replayed.');
-      const result=await client.rpc(item.rpc_name,item.payload);
-      if(result.error)throw result.error;
-      item.status='synced';item.synced_at=new Date().toISOString();item.server_verified=true;item.server_result=result.data;await api.updateMutation(item);synced++;
+      const idempotent=['receive_customer_payment','refund_customer_payment','pay_supplier_bill'];
+      if(idempotent.includes(item.rpc_name)){
+       if(!item.payload?.p_request_id)throw new Error('Queued accounting action has no server-enforced idempotency key.');
+       const result=await client.rpc(item.rpc_name,item.payload);if(result.error)throw result.error;
+       item.server_result=result.data;
+      }else{
+       const direct=['create_cashbook_entry','create_supplier_bill','create_v11_voucher'];
+       if(!direct.includes(item.rpc_name)||!Array.isArray(item.local_records)||!item.local_records.length)throw new Error('This queued accounting action requires a server idempotency RPC and remains preserved for owner review.');
+       const expected=item.expected_records||[],changes=[];
+       for(let i=0;i<item.local_records.length;i++){
+        const entry=item.local_records[i],table=entry.table,record=entry.record,prior=expected[i]??null;
+        if(!['transactions','supplier_bills','vouchers'].includes(table))throw new Error('Restricted accounting table in offline replay.');
+        const currentRes=await client.from(table).select('*').eq('id',record.id).maybeSingle();if(currentRes.error)throw currentRes.error;
+        const current=currentRes.data;
+        if(prior){if(!current||stable(current)!==stable(prior)){if(current&&stable(current)===stable(record))continue;throw Object.assign(new Error('Server record changed since offline snapshot; conflict preserved.'),{conflict:{record_id:record.id,table,server:current||null,base:prior,local:record}});}changes.push({table,record,operation:'update'});}
+        else if(current){if(stable(current)!==stable(record))throw Object.assign(new Error('Server record ID already exists with different content; conflict preserved.'),{conflict:{record_id:record.id,table,server:current,base:null,local:record}});}
+        else changes.push({table,record,operation:'insert'});
+       }
+       for(const change of changes){const res=change.operation==='update'?await client.from(change.table).update(change.record).eq('id',change.record.id):await client.from(change.table).insert(change.record);if(res.error)throw res.error;}
+      }
+      item.status='synced';item.synced_at=new Date().toISOString();item.server_verified=true;await api.updateMutation(item);synced++;
      }else throw new Error('Unknown queued operation; preserved for review.');
     }catch(e){
      if(network(e)){item.attempts=(item.attempts||0)+1;item.last_error=String(e.message||e);item.next_retry_at=new Date(Date.now()+Math.min(300000,1000*Math.pow(2,Math.min(item.attempts,8)))).toISOString();await api.updateMutation(item);pendingCount++;break;}
@@ -254,7 +270,7 @@
     const rpcQueue=(rpcName,rpcArgs)=>({mutation_id:'local-'+uuid(),kind:'rpc',rpc_name:rpcName,payload:clone(rpcArgs),status:'pending',created_at:now,attempts:0});
     const commit=async(records,rpcName,rpcArgs,result)=>{
      const names=[...new Set([...records.map(x=>x.table),'outbox'])];
-     const q=rpcQueue(rpcName,rpcArgs);q.tables=[...new Set([...records.map(x=>x.table),...(['create_supplier_bill','pay_supplier_bill'].includes(rpcName)?['supplier_ledger_summary','supplier_payment_statement']:[])])];q.local_records=records.map(x=>({table:x.table,record:clone(x.row)}));q.branch_ids=[...new Set(records.flatMap(x=>[x.row.branch_id,x.row.from_branch_id,x.row.to_branch_id].filter(Boolean)))];
+     const q=rpcQueue(rpcName,rpcArgs);q.tables=[...new Set([...records.map(x=>x.table),...(['create_supplier_bill','pay_supplier_bill'].includes(rpcName)?['supplier_ledger_summary','supplier_payment_statement']:[])])];q.local_records=records.map(x=>({table:x.table,record:clone(x.row)}));q.expected_records=await Promise.all(records.map(async x=>{const prior=(await all(x.table)).find(r=>r.id===x.row.id);return prior?clone(prior):null;}));q.branch_ids=[...new Set(records.flatMap(x=>[x.row.branch_id,x.row.from_branch_id,x.row.to_branch_id].filter(Boolean)))];
      await runTx(names,'readwrite',stores=>{records.forEach(x=>stores[x.table].put(keyRecord(x.table,clone(x.row))));stores.outbox.put(q);});
      try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}
      return {data:result,error:null};
