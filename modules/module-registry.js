@@ -42,6 +42,7 @@
     ['customers','Customers','sales','customers'],
     ['crm','CRM & Enquiries','sales','customers'],
     ['quotesdocs','Quotes & Documents','sales','bookings'],
+    ['stafftasks','Staff Tasks','administration','staff_tasks'],
     ['transactions','Transactions','finance','transactions'],
     ['vouchers','Vouchers','finance','vouchers'],
     ['bookings','Bookings','operations','bookings'],
