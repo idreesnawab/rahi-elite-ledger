@@ -44,6 +44,7 @@
     ['transactions','Transactions','finance','transactions'],
     ['vouchers','Vouchers','finance','vouchers'],
     ['bookings','Bookings','operations','bookings'],
+    ['serviceops','Hotel & Transport','operations','bookings'],
     ['tickets','Air Tickets','operations','tickets'],
     ['visas','Visas','operations','visas'],
     ['transfers','Branch Transfers','administration','transfers'],
