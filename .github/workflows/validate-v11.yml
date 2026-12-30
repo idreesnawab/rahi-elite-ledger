@@ -8,9 +8,11 @@ on:
       - v11-development
       - v11-final-audit-fixes-2026-12-26
       - uat/final-acceptance-2026-12-26
+      - ultimate-development-2026-12-30
   pull_request:
     branches:
       - v11-development
+      - ultimate-development-2026-12-30
 
 jobs:
   syntax:
