@@ -13,7 +13,7 @@ Date: 2026-12-30
 
 ## Automated validation
 
-The latest release-candidate CI run `52819506420` completed successfully on revision `a4c3f8236fa0ee3c0fc7fe19aa45abe28e997844`:
+The preview-guard code validation run `52819506420` completed successfully on revision `a4c3f8236fa0ee3c0fc7fe19aa45abe28e997844`:
 - `syntax`: PASS
 - `backup-restore`: PASS
 - `migration`: PASS
