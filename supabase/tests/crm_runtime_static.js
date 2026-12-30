@@ -11,7 +11,7 @@ for(const token of ['function loadCrmData','function saveCrmLead','function save
 assert.ok(crm.includes("v11ClientCan('customers','add')"));
 assert.ok(crm.includes("v11ClientCan('customers','edit')"));
 assert.ok(!crm.includes(".from('transactions')")&&!crm.includes('.rpc('),'CRM must not post to accounting');
-for(const token of ['crm_leads','crm_followups','DB_VERSION=6'])assert.ok(offline.includes(token),'Offline CRM storage missing: '+token);
+for(const token of ['crm_leads','crm_followups','DB_VERSION=7'])assert.ok(offline.includes(token),'Offline CRM storage missing: '+token);
 assert.ok(registry.includes("['crm','CRM & Enquiries','sales','customers']"));
 for(const token of ['enable row level security',"v11_has_permission(branch_id,'customers'",'crm_followups_branch_guard','created_by=(select auth.uid())'])assert.ok(migration.includes(token),'CRM security missing: '+token);
 console.log('RAHI CRM enquiry, follow-up, permissions, accounting separation and offline-store checks: PASS');
