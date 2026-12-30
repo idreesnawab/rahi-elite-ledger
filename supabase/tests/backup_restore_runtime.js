@@ -34,7 +34,7 @@ function makePayload(role = 'owner') {
     ? ['customers', 'bookings', 'umrah_groups', 'umrah_cases', 'umrah_pilgrims', 'umrah_arrangements', 'tickets', 'visas']
     : ['currency_exchange_rates', 'customers', 'suppliers', 'bookings', 'umrah_groups', 'invoices',
        'umrah_cases', 'umrah_pilgrims', 'umrah_arrangements', 'tickets', 'visas', 'cashbook_transfers',
-       'transactions', 'customer_payments', 'supplier_bills', 'supplier_payments',
+       'transactions', 'customer_payments', 'supplier_bills', 'supplier_payments', 'staff_tasks',
        'vouchers', 'customer_refunds', 'branch_transfers'];
   const tables = Object.fromEntries(names.map(name => [name, [{ id: 'fixture-' + name }]]));
   return { branch_id: 'branch-A', branch_name: 'CI branch', tables, integrity: { checksum_sha256: 'fixture-checksum' } };
