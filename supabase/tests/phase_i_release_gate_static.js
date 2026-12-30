@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const report=fs.readFileSync('docs/PHASE-I-FINAL-QA-RELEASE.md','utf8');
 const workflow=fs.readFileSync('.github/workflows/validate-v11.yml','utf8');
 const worker=fs.readFileSync('service-worker.js','utf8');
+const app=fs.readFileSync('index.html','utf8');
 const portal=fs.readFileSync('customer-portal.html','utf8');
 const deploy=fs.readFileSync('.github/workflows/deploy-v11-preview.yml','utf8');
 for(const phrase of [
@@ -19,6 +20,10 @@ for(const phrase of [
 assert.match(workflow,/ultimate-release-candidate-2026-12-30/,'Validation workflow must cover the release candidate');
 assert.match(worker,/url\.pathname\.endsWith\('\/customer-portal\.html'\)/,'Customer portal must remain network-only');
 assert.doesNotMatch(portal,/signUp\s*\(/i,'Customer portal must not expose public self-registration');
+assert.match(app,/IS_NONPRODUCTION_PREVIEW/,'Ledger must identify non-production Netlify previews');
+assert.match(app,/if\(IS_NONPRODUCTION_PREVIEW\)\{showLoginMessage/,'Ledger login must be blocked on preview hosts');
+assert.match(portal,/IS_NONPRODUCTION_PREVIEW/,'Customer portal must identify non-production Netlify previews');
+assert.match(portal,/if\(IS_NONPRODUCTION_PREVIEW\)\{return showMessage/,'Customer portal sign-in must be blocked on preview hosts');
 assert.match(deploy,/--alias="\$\{GITHUB_REF_NAME\}"/,'Preview deployment must use a branch-scoped alias');
 assert.match(deploy,/cp -R modules dist\/modules/,'Preview must include feature modules');
 assert.match(deploy,/customer-portal\.html/,'Preview must include customer portal page');
