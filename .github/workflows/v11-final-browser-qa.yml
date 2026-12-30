@@ -23,7 +23,7 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import { chromium } from 'playwright';
-          const url = 'https://v11-development--rahi-elite-v11-offline-test.netlify.app/';
+          const url = 'https://v11-development--rahieliteledger.netlify.app/';
           const browser = await chromium.launch({headless:true});
           const errors = [];
           try {
