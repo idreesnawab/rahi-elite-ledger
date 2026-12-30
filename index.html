@@ -272,6 +272,8 @@ input,select,textarea{width:100%;padding:11px 12px;border:1px solid #d5dce5;bord
 <div id="memberPermissionEditor" class="formbox hidden"><div class="topline"><h3 id="permissionTitle">Member Permissions</h3><span class="pill">Owner only</span></div><p class="muted">ہر ملازم کے لیے ہر ماڈیول کی View، Add، Edit اور Delete اجازت الگ مقرر کریں۔</p><div id="permissionGrid" class="grid"></div><div class="actions"><button class="gold" onclick="saveMemberPermissions()">Save Permissions</button><button class="light" onclick="$('memberPermissionEditor').classList.add('hidden')">Cancel</button></div></div></section>
 <div id="appMsg"></div></main></div>
 <script src="./offline-db.js?v=10"></script>
+<script src="./modules/module-registry.js?v=1"></script>
+<script src="./modules/shared-services.js?v=1"></script>
 <script>
 const SUPABASE_URL='https://imnzvupmnjgfbqvmihdj.supabase.co';
 const SUPABASE_KEY='sb_publishable_S-rNGpfXghQ7TragkiMyrQ_5CZlK5Jx';
@@ -327,7 +329,7 @@ let v11Branches=[],v11Memberships=[],v11Profile=null,v11User=null,activeBranchId
 const $=id=>document.getElementById(id),money=n=>Number(n||0).toLocaleString('en-PK',{maximumFractionDigits:2}),today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function message(t,error=false){$('appMsg').className=error?'msg err':'msg';$('appMsg').textContent=t;}
-function showTab(tab){['dashboard','currency','customers','transactions','vouchers','bookings','tickets','visas','cashbook','transfers','umrah','suppliers','invoices','reports','reconciliation','backup','team'].forEach(x=>$(x+'Tab').classList.toggle('hidden',x!==tab));document.querySelectorAll('.navbtn[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));if(tab==='reports')renderReports();if(tab==='reconciliation')runAccountingReconciliation();if(tab==='currency'){renderCurrencyRates();renderCurrencyDashboard();convertCurrency();}if(tab==='cashbook')renderCashbook();if(tab==='vouchers')renderVouchers();if(tab==='backup'){renderBackupCounts();loadBackupHistory();}if(tab==='transfers')loadBranchTransfers();if(tab==='team')loadTeamMembers();}
+function showTab(tab){if(window.RahiModules&&!window.RahiModules.activate(tab))return;['dashboard','currency','customers','transactions','vouchers','bookings','tickets','visas','cashbook','transfers','umrah','suppliers','invoices','reports','reconciliation','backup','team'].forEach(x=>$(x+'Tab').classList.toggle('hidden',x!==tab));document.querySelectorAll('.navbtn[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===tab));if(tab==='reports')renderReports();if(tab==='reconciliation')runAccountingReconciliation();if(tab==='currency'){renderCurrencyRates();renderCurrencyDashboard();convertCurrency();}if(tab==='cashbook')renderCashbook();if(tab==='vouchers')renderVouchers();if(tab==='backup'){renderBackupCounts();loadBackupHistory();}if(tab==='transfers')loadBranchTransfers();if(tab==='team')loadTeamMembers();}
 let loginInProgress=false;
 function showLoginMessage(text,error=false){
  const node=$('loginMsg');
