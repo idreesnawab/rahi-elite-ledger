@@ -9,13 +9,13 @@ const portal=fs.readFileSync('customer-portal.html','utf8');
 const deploy=fs.readFileSync('.github/workflows/deploy-v11-preview.yml','utf8');
 for(const phrase of [
  'Automated CI: PASS. Production release: NOT APPROVED / NOT READY.',
- 'latest release-candidate CI run `52819109466` completed successfully',
+ 'latest release-candidate CI run `52819506420` completed successfully',
  'Pull request #12 is open and mergeable',
  'No production Supabase migration or data mutation',
  'Real Android/desktop airplane-mode test',
  'dedicated test Auth user',
  'balance `-$0.16`',
- 'A branch-scoped Netlify preview is deployed and ready'
+ 'Latest deployment `6b3555ee4c0ecaea5eb1d32d` belongs to branch'
 ]) assert.ok(report.includes(phrase),'Release report missing safety statement: '+phrase);
 assert.match(workflow,/ultimate-release-candidate-2026-12-30/,'Validation workflow must cover the release candidate');
 assert.match(worker,/url\.pathname\.endsWith\('\/customer-portal\.html'\)/,'Customer portal must remain network-only');
