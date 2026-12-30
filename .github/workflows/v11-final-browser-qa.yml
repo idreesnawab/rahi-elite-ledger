@@ -47,9 +47,11 @@ jobs:
             await context.setOffline(true);
             const offlineResponse = await page.reload({waitUntil:'domcontentloaded',timeout:30000});
             await page.locator('#loginPanel').waitFor({state:'visible',timeout:10000});
-            const offline = await page.evaluate(()=>({online:navigator.onLine,loginVisible:!!document.querySelector('#loginPanel') && getComputedStyle(document.querySelector('#loginPanel')).display!=='none',title:document.title}));
+            const offline = await page.evaluate(()=>({online:navigator.onLine,loginVisible:!!document.querySelector('#loginPanel') && getComputedStyle(document.querySelector('#loginPanel')).display!=='none',offlineDbLoaded:!!window.RahiOfflineDB,jsPdfLoaded:!!window.jspdf?.jsPDF,title:document.title}));
             if(offline.online) throw new Error('Browser did not enter offline mode');
             if(!offline.loginVisible) throw new Error('Cached offline login shell did not render');
+            if(!offline.offlineDbLoaded) throw new Error('Versioned offline-db.js?v=10 was not loaded from the offline cache');
+            if(!offline.jsPdfLoaded) throw new Error('jsPDF library was not available offline');
             await context.setOffline(false);
             console.log(JSON.stringify({result:'PASS',desktop,mobile,serviceWorker:sw,offline,consoleErrors:errors},null,2));
             if(errors.length) throw new Error('Browser console/runtime errors: '+JSON.stringify(errors));
