@@ -169,7 +169,7 @@
       rows.forEach(x=>map.set(x.id,{...(map.get(x.id)||{}),...x}));changed=rows;
      }else{
       const existing=scopeRows(table,await all(table),ctx),matched=existing.filter(row=>matches(row,ops));
-      if(write.type==='update'&&table==='staff_tasks'&&!ctx.can(matched[0]?.branch_id,'staff_tasks','edit')&&(!matched.every(row=>row.assigned_to===ctx.uid)||Object.keys(write.value||{}).some(k=>!['status','updated_at'].includes(k))))throw new Error('Assigned staff may only update the status of their own tasks.');
+      if(write.type==='update'&&table==='staff_tasks'&&matched.length&&!ctx.can(matched[0]?.branch_id,'staff_tasks','edit')&&(!matched.every(row=>row.assigned_to===ctx.uid)||Object.keys(write.value||{}).some(k=>!['status','updated_at'].includes(k))))throw new Error('Assigned staff may only update the status of their own tasks.');
       matched.forEach(row=>assertLocalWrite(table,write.type,row,ctx,true));before=matched.map(clone);
       if(write.type==='update'){changed=matched.map(row=>{const updated={...row,...clone(write.value),updated_at:new Date().toISOString()};assertLocalWrite(table,'update',updated,ctx,true);return updated;});}
       else{changed=matched;}
