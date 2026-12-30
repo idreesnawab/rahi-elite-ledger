@@ -5,8 +5,8 @@
  */
 (function(){
  'use strict';
- const DB_NAME='rahi-elite-ledger-local', DB_VERSION=3;
- const TABLES=['profiles','branches','branch_memberships','branch_member_permissions','customers','transactions','bookings','suppliers','invoices','customer_payments','customer_refunds','vouchers','supplier_bills','supplier_payments','cashbook_transfers','currency_exchange_rates','tickets','visas','umrah_groups','umrah_cases','umrah_pilgrims','umrah_arrangements','branch_transfers','backup_history','supplier_ledger_summary','supplier_payment_statement'];
+ const DB_NAME='rahi-elite-ledger-local', DB_VERSION=7;
+ const TABLES=['profiles','branches','branch_memberships','branch_member_permissions','customers','service_operations','travel_quotes','agency_documents','staff_tasks','staff_task_activity','crm_leads','crm_followups','transactions','bookings','suppliers','invoices','customer_payments','customer_refunds','vouchers','supplier_bills','supplier_payments','cashbook_transfers','currency_exchange_rates','tickets','visas','umrah_groups','umrah_cases','umrah_pilgrims','umrah_arrangements','branch_transfers','backup_history','supplier_ledger_summary','supplier_payment_statement'];
  const STORES=[...TABLES,'outbox','sync_meta'];
  let dbPromise,encryptionKey=null;
  const clone=x=>x==null?x:JSON.parse(JSON.stringify(x));
@@ -97,11 +97,12 @@
   if(scopeBranch)await api.setMeta('branch_cache:'+scopeBranch+':'+table,{complete:true,record_count:rows.length,updated_at:new Date().toISOString()});
  }
  async function enqueue(item){const row={...clone(item),mutation_id:item.mutation_id||('local-'+uuid()),status:'pending',created_at:item.created_at||new Date().toISOString(),attempts:0},p=await seal('outbox',row);await runTx(['outbox'],'readwrite',s=>request(s.outbox.put(p)));try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}return row;}
- const TABLE_MODULE={customers:'customers',transactions:'transactions',bookings:'bookings',suppliers:'suppliers',invoices:'invoices',customer_payments:'customer_payments',customer_refunds:'customer_refunds',vouchers:'vouchers',supplier_bills:'supplier_bills',supplier_payments:'supplier_payments',cashbook_transfers:'cashbook',currency_exchange_rates:'currency_rates',tickets:'tickets',visas:'visas',umrah_groups:'umrah_cases',umrah_cases:'umrah_cases',umrah_pilgrims:'umrah_cases',umrah_arrangements:'umrah_cases'};
+ const TABLE_MODULE={staff_tasks:'staff_tasks',service_operations:'bookings',travel_quotes:'bookings',agency_documents:'customers',customers:'customers',crm_leads:'customers',crm_followups:'customers',transactions:'transactions',bookings:'bookings',suppliers:'suppliers',invoices:'invoices',customer_payments:'customer_payments',customer_refunds:'customer_refunds',vouchers:'vouchers',supplier_bills:'supplier_bills',supplier_payments:'supplier_payments',cashbook_transfers:'cashbook',currency_exchange_rates:'currency_rates',tickets:'tickets',visas:'visas',umrah_groups:'umrah_cases',umrah_cases:'umrah_cases',umrah_pilgrims:'umrah_cases',umrah_arrangements:'umrah_cases'};
  async function localContext(client){
   const auth=await client?.auth?.getSession?.(),user=auth?.data?.session?.user;if(!user?.id)return null;
   const [profiles,memberships,permissionRows,branches]=await Promise.all([all('profiles'),all('branch_memberships'),all('branch_member_permissions'),all('branches')]);
   const uid=user.id,profile=profiles.find(x=>x.id===uid)||{},owner=String(profile.role||'').toLowerCase()==='owner';
+  const assignedTaskIds=new Set((await all('staff_tasks')).filter(x=>x.assigned_to===uid).map(x=>x.id));
   const membershipFor=branch=>memberships.find(x=>x.user_id===uid&&x.branch_id===branch&&x.is_active!==false);
   const roleFor=branch=>owner?'owner':String(membershipFor(branch)?.role||'staff').toLowerCase();
   const can=(branch,module,action)=>{
@@ -112,7 +113,7 @@
    if(roleFor(branch)==='manager')return true;
    return ['customers','bookings','tickets','visas','umrah_cases'].includes(module)&&['view','add','edit'].includes(action);
   };
-  return {uid,profile,owner,memberships,permissionRows,branches,roleFor,can,allowed:new Set(owner?branches.map(x=>x.id):memberships.filter(x=>x.is_active!==false).map(x=>x.branch_id))};
+  return {uid,profile,owner,memberships,permissionRows,branches,roleFor,can,assignedTaskIds,allowed:new Set(owner?branches.map(x=>x.id):memberships.filter(x=>x.is_active!==false).map(x=>x.branch_id))};
  }
  function scopeRows(table,rows,ctx){
   if(ctx.owner)return rows;
@@ -121,6 +122,8 @@
   if(table==='branch_memberships')return rows.filter(x=>x.user_id===ctx.uid);
   if(table==='branch_member_permissions')return rows.filter(x=>x.user_id===ctx.uid&&ctx.allowed.has(x.branch_id));
   if(table==='backup_history')return [];
+  if(table==='staff_tasks')return rows.filter(x=>x.branch_id&&ctx.allowed.has(x.branch_id)&&(ctx.can(x.branch_id,'staff_tasks','view')||x.assigned_to===ctx.uid));
+  if(table==='staff_task_activity')return rows.filter(x=>x.branch_id&&ctx.allowed.has(x.branch_id)&&(ctx.can(x.branch_id,'staff_tasks','view')||ctx.assignedTaskIds?.has(x.task_id)));
   if(table==='branch_transfers')return rows.filter(x=>(ctx.allowed.has(x.from_branch_id)||ctx.allowed.has(x.to_branch_id))&&(ctx.roleFor(x.from_branch_id)==='manager'||ctx.roleFor(x.to_branch_id)==='manager'));
   if(table==='supplier_ledger_summary'||table==='supplier_payment_statement')return rows.filter(x=>ctx.supplierIds?.has(x.supplier_id)&&ctx.can(ctx.supplierBranches?.get(x.supplier_id),'suppliers','view'));
   const module=TABLE_MODULE[table];
@@ -133,6 +136,7 @@
   if(table==='backup_history'){if(!ctx.owner||operation!=='insert'&&operation!=='upsert')throw new Error('Backup history is owner-only and append-only.');return;}
   if(table==='branch_transfers'){if(!ctx.owner)throw new Error('Branch transfer records can only be changed through the authorized transfer workflow.');return;}
   if(['profiles','branches','branch_memberships','branch_member_permissions'].includes(table))return;
+  if(table==='staff_tasks'&&operation==='update'&&row?.assigned_to===ctx.uid&&!ctx.can(row.branch_id,'staff_tasks','edit'))return;
   const module=TABLE_MODULE[table],branch=row?.branch_id;
   if(!module||!branch)throw new Error('Offline permission could not be verified for this record. No changes were made.');
   const action=operation==='delete'?'delete':operation==='update'||(operation==='upsert'&&isExisting)?'edit':'add';
@@ -165,6 +169,7 @@
       rows.forEach(x=>map.set(x.id,{...(map.get(x.id)||{}),...x}));changed=rows;
      }else{
       const existing=scopeRows(table,await all(table),ctx),matched=existing.filter(row=>matches(row,ops));
+      if(write.type==='update'&&table==='staff_tasks'&&matched.length&&!ctx.can(matched[0]?.branch_id,'staff_tasks','edit')&&(!matched.every(row=>row.assigned_to===ctx.uid)||Object.keys(write.value||{}).some(k=>!['status','updated_at'].includes(k))))throw new Error('Assigned staff may only update the status of their own tasks.');
       matched.forEach(row=>assertLocalWrite(table,write.type,row,ctx,true));before=matched.map(clone);
       if(write.type==='update'){changed=matched.map(row=>{const updated={...row,...clone(write.value),updated_at:new Date().toISOString()};assertLocalWrite(table,'update',updated,ctx,true);return updated;});}
       else{changed=matched;}
