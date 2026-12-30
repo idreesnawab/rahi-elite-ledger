@@ -325,12 +325,12 @@ async function runOfflineBackupChecks(cacheComplete = true) {
   await runOfflineBackupChecks(false);
   console.log('Offline backup runtime checks passed: complete local snapshot, branch-isolated outbox, cross-branch exclusion and incomplete-cache refusal.');
   const recovery = await runInterruptedRestoreRecovery();
-  assert.equal(recovery.recoveredTables, 19);
-  assert.equal(recovery.recoveredRows, 19);
+  assert.equal(recovery.recoveredTables, 20);
+  assert.equal(recovery.recoveredRows, 20);
   console.log('Interrupted restore recovery passed: '+recovery.firstPassRows+' partial writes safely retried; '+recovery.recoveredRows+' records recovered across '+recovery.recoveredTables+' tables without duplicate IDs.');
   const roundtrip = await runRestoreThenBackupComparison();
-  assert.equal(roundtrip.tableCount, 19);
-  assert.equal(roundtrip.recordCount, 19);
+  assert.equal(roundtrip.tableCount, 20);
+  assert.equal(roundtrip.recordCount, 20);
   console.log('Restore → fresh backup → table-by-table comparison passed for '+roundtrip.recordCount+' fixture records across '+roundtrip.tableCount+' tables.');
   const complete = await runRestore();
   const expectedUpserts = ['currency_exchange_rates','customers','suppliers','bookings','umrah_groups','invoices',
