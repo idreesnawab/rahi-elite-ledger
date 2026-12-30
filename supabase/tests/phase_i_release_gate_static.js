@@ -9,7 +9,7 @@ const portal=fs.readFileSync('customer-portal.html','utf8');
 const deploy=fs.readFileSync('.github/workflows/deploy-v11-preview.yml','utf8');
 for(const phrase of [
  'Automated CI: PASS. Production release: NOT APPROVED / NOT READY.',
- 'latest release-candidate CI run `52819506420` completed successfully',
+ 'preview-guard code validation run `52819506420` completed successfully',
  'Pull request #12 is open and mergeable',
  'No production Supabase migration or data mutation',
  'Real Android/desktop airplane-mode test',
