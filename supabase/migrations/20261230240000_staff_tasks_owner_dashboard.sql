@@ -27,6 +27,18 @@ create table if not exists public.staff_task_activity(
  details jsonb not null default '{}'::jsonb check(jsonb_typeof(details)='object'),
  created_at timestamptz not null default now()
 );
+-- Managers with task-assignment permission may read the active team roster
+-- and matching profile names, without receiving permission to edit team access.
+drop policy if exists staff_tasks_manager_member_list on public.branch_memberships;
+create policy staff_tasks_manager_member_list on public.branch_memberships
+ for select to authenticated using(public.v11_has_permission(branch_id,'staff_tasks','add'));
+drop policy if exists staff_tasks_team_profile_read on public.profiles;
+create policy staff_tasks_team_profile_read on public.profiles
+ for select to authenticated using(public.is_owner() or exists(
+  select 1 from public.branch_memberships m
+  where m.user_id=profiles.id and m.is_active=true
+   and public.v11_has_permission(m.branch_id,'staff_tasks','view')
+ ));
 create index if not exists staff_tasks_branch_status_due_idx on public.staff_tasks(branch_id,status,due_date);
 create index if not exists staff_tasks_assignee_idx on public.staff_tasks(branch_id,assigned_to,status,due_date);
 create index if not exists staff_task_activity_task_date_idx on public.staff_task_activity(task_id,created_at desc);
