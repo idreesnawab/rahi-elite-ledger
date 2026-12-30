@@ -13,7 +13,7 @@ Date: 2026-12-30
 
 ## Automated validation
 
-The latest release-candidate CI run `52819109466` completed successfully on revision `80a33e47bd7e47fa6eb1409124e2d712e2193d53`:
+The latest release-candidate CI run `52819506420` completed successfully on revision `a4c3f8236fa0ee3c0fc7fe19aa45abe28e997844`:
 - `syntax`: PASS
 - `backup-restore`: PASS
 - `migration`: PASS
@@ -50,7 +50,8 @@ The connected production Supabase project was inspected without changing it:
 
 - The existing Netlify production site remains `https://rahieliteledger.netlify.app`.
 - Existing Netlify branch deployments inspected belong to `v11-development`, not this release-candidate branch.
-- A branch-scoped Netlify preview is deployed and ready: https://6b35552d3f427632003d63d7--rahieliteledger.netlify.app/ . Deployment `6b35552d3f427632003d63d7` belongs to branch `ultimate-release-candidate-2026-12-30`; it uses a branch alias and is not the production site.
+- A branch-scoped Netlify preview is deployed and ready: https://ultimate-release-candidate-2026-12-30--rahieliteledger.netlify.app/ . Latest deployment `6b3555ee4c0ecaea5eb1d32d` belongs to branch `ultimate-release-candidate-2026-12-30`; it uses a branch alias and is not the production site.
+- All non-production Netlify preview hosts now disable staff and customer sign-in. The preview is visual-only and cannot access production data through the app login flows.
 - Live browser QA was not started: the connected TinyFish browser-automation wallet returned insufficient funds (balance `-$0.16`). No browser session or live user journey was executed.
 - Because the preview and live browser checks are outstanding, the whole release is **not yet fully passed** even though automated CI passed.
 
