@@ -28,7 +28,7 @@ const rpcHandlers=[
 for(const name of rpcHandlers)if(!source.includes("name==='"+name+"'")&&!source.includes("includes(name)"))throw new Error('Offline accounting RPC handler missing: '+name);
 if(!source.includes("kind:'rpc'")||!source.includes("status:'pending'"))throw new Error('Offline RPC durable queue missing.');
 if(!source.includes("client.auth.getSession()"))throw new Error('Offline session guard missing.');
-if(!serviceWorker.includes('rahi-elite-v18-shell-v17'))throw new Error('Offline shell cache version was not refreshed.');
+if(!serviceWorker.includes('rahi-elite-v19-shell-v18'))throw new Error('Offline shell cache version was not refreshed.');
 for(const token of ['service_operations','travel_quotes','agency_documents','staff_tasks','staff_task_activity','crm_leads','crm_followups'])if(!source.includes(token)||!app.includes('CRM & Enquiries'))throw new Error('CRM offline data path missing: '+token);
 for(const token of ['./modules/module-registry.js','./modules/shared-services.js','./modules/document-center.js','./modules/staff-tasks.js'])if(!serviceWorker.includes(token)||!app.includes(token))throw new Error('Modular offline asset is not linked and precached: '+token);
 for(const token of ['پہلی بار لاگ اِن کرنے کے لیے انٹرنیٹ کنکشن ضروری ہے۔','Pending changes remain saved locally and have not been uploaded.'])if(!app.includes(token))throw new Error('Offline UI safeguard missing: '+token);
