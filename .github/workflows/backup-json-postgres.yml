@@ -1,0 +1,49 @@
+name: Verify uploaded RAHI V11 backup in isolated PostgreSQL
+
+on:
+  push:
+    branches:
+      - v11-development
+    paths:
+      - 'supabase/tests/backup_json_postgres.js'
+      - 'supabase/tests/fixtures/v11_live_schema_snapshot.sql'
+      - 'supabase/tests/fixtures/v11_full_schema_snapshot.sql'
+      - 'supabase/tests/full_schema_restore_verify.sql'
+      - '.github/workflows/backup-json-postgres.yml'
+  workflow_dispatch:
+
+jobs:
+  postgres-backup-restore:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: rahi_backup_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d rahi_backup_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/rahi_backup_test
+      RAHI_BACKUP_JSON: ${{ secrets.RAHI_BACKUP_JSON }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Build disposable database from complete catalog-derived V11 application schema snapshot
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/fixtures/v11_full_schema_snapshot.sql
+      - name: Verify full application schema object counts and RLS coverage
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/full_schema_restore_verify.sql
+      - name: Restore actual uploaded JSON backup into typed relational tables and verify every row
+        run: node supabase/tests/backup_json_postgres.js
+      - name: Explain missing private backup secret
+        if: env.RAHI_BACKUP_JSON == ''
+        run: echo "::notice::Skipped actual backup import because repository secret RAHI_BACKUP_JSON is not configured."

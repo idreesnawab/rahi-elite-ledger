@@ -1,0 +1,59 @@
+name: V11 final browser QA (free, development only)
+on:
+  push:
+    branches: [v11-development]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser-final-qa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install free Playwright browser
+        run: |
+          npm init -y
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Test desktop, mobile and offline app shell
+        run: |
+          node --input-type=module <<'NODE'
+          import { chromium } from 'playwright';
+          const url = 'https://v11-development--rahieliteledger.netlify.app/';
+          const browser = await chromium.launch({headless:true});
+          const errors = [];
+          try {
+            const context = await browser.newContext({viewport:{width:1365,height:900}});
+            const page = await context.newPage();
+            page.on('pageerror', e => errors.push(String(e)));
+            page.on('console', m => { if(m.type()==='error') errors.push('console: '+m.text()); });
+            const response = await page.goto(url,{waitUntil:'domcontentloaded',timeout:60000});
+            if(!response || !response.ok()) throw new Error('Desktop page load failed: '+(response?.status() ?? 'no response'));
+            await page.locator('#loginPanel').waitFor({state:'visible',timeout:20000});
+            const desktop = await page.evaluate(() => ({width:innerWidth,scrollWidth:document.documentElement.scrollWidth,title:document.title,loginVisible:!!document.querySelector('#loginPanel')}));
+            if(desktop.scrollWidth > desktop.width + 2) throw new Error('Desktop horizontal overflow: '+JSON.stringify(desktop));
+            await page.setViewportSize({width:390,height:844});
+            await page.waitForTimeout(500);
+            const mobile = await page.evaluate(() => ({width:innerWidth,scrollWidth:document.documentElement.scrollWidth,loginVisible:!!document.querySelector('#loginPanel') && getComputedStyle(document.querySelector('#loginPanel')).display!=='none'}));
+            if(mobile.scrollWidth > mobile.width + 2) throw new Error('Mobile horizontal overflow: '+JSON.stringify(mobile));
+            if(!mobile.loginVisible) throw new Error('Login panel is not visible at mobile width');
+            await page.evaluate(async()=>{ if(!('serviceWorker' in navigator)) throw new Error('Service workers unsupported'); await navigator.serviceWorker.ready; });
+            const sw = await page.evaluate(()=>({supported:'serviceWorker' in navigator,controller:!!navigator.serviceWorker.controller,registrations:1}));
+            if(!sw.supported) throw new Error('Service worker unsupported');
+            await context.setOffline(true);
+            const offlineResponse = await page.reload({waitUntil:'domcontentloaded',timeout:30000});
+            await page.locator('#loginPanel').waitFor({state:'visible',timeout:10000});
+            const offline = await page.evaluate(()=>({online:navigator.onLine,loginVisible:!!document.querySelector('#loginPanel') && getComputedStyle(document.querySelector('#loginPanel')).display!=='none',offlineDbLoaded:!!window.RahiOfflineDB,jsPdfLoaded:!!window.jspdf?.jsPDF,title:document.title}));
+            if(offline.online) throw new Error('Browser did not enter offline mode');
+            if(!offline.loginVisible) throw new Error('Cached offline login shell did not render');
+            if(!offline.offlineDbLoaded) throw new Error('Versioned offline-db.js?v=10 was not loaded from the offline cache');
+            if(!offline.jsPdfLoaded) throw new Error('jsPDF library was not available offline');
+            await context.setOffline(false);
+            console.log(JSON.stringify({result:'PASS',desktop,mobile,serviceWorker:sw,offline,consoleErrors:errors},null,2));
+            if(errors.length) throw new Error('Browser console/runtime errors: '+JSON.stringify(errors));
+          } finally { await browser.close(); }
+          NODE

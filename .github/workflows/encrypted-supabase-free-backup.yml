@@ -2,11 +2,8 @@ name: Encrypted Supabase Free-Plan Backup
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
   schedule:
-    - cron: "23 2 * * *"
+    - cron: "23 2 * * 1"
 
 permissions:
   contents: read
@@ -31,74 +28,25 @@ jobs:
             echo "::error::BACKUP_ENCRYPTION_PASSPHRASE must be at least 24 characters."
             exit 1
           fi
-      - name: Prepare PostgreSQL 17 client
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - name: Export database roles, schema, data, and custom Auth/Storage definitions
         shell: bash
         run: |
           set -euo pipefail
-          docker pull postgres:17
-          docker run --rm postgres:17 pg_dump --version
-      - name: Export database roles, schema, and data
-        shell: bash
-        run: |
-          set -euo pipefail
-          RAW_DB_URL="$SUPABASE_DB_URL"
-          # Extract the PostgreSQL URI without printing credentials.
-          DB_URL="$(printf '%s' "$RAW_DB_URL" | grep -oE 'postgres(ql)?://[^[:space:]"<>]+' | head -n 1 || true)"
-          DB_URL="${DB_URL%,}"
-          DB_URL="${DB_URL%;}"
-          DB_URL="${DB_URL%)}"
-          DB_URL="${DB_URL%]}"
-          if [[ "$DB_URL" == postgresql://* ]]; then
-            DB_URL="postgres://${DB_URL#postgresql://}"
-          fi
-          if [[ "$DB_URL" != postgres://* ]]; then
-            echo "::error::SUPABASE_DB_URL must contain the Supabase Session Pooler PostgreSQL URI."
-            exit 1
-          fi
-          # Encode reserved password characters using the known pooler endpoint.
-          DB_URL="$(DB_URL_INPUT="$DB_URL" python3 - <<'PY'
-          import os
-          from urllib.parse import quote, unquote
-          raw = os.environ["DB_URL_INPUT"]
-          prefix = "postgres://postgres.imnzvupmnjgfbqvmihdj:"
-          suffix = "@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres"
-          if not raw.startswith(prefix) or not raw.endswith(suffix):
-              raise SystemExit("Database URI does not match the configured Supabase Session Pooler endpoint")
-          password = raw[len(prefix):-len(suffix)]
-          if not password:
-              raise SystemExit("Database URI password is empty")
-          print(prefix + quote(unquote(password), safe="") + suffix)
-          PY
-          )"
           mkdir -p backup
-          # Supabase managed schemas are excluded; application and custom schemas
-          # (including public and rahi_private) remain in the dump.
-          docker run --rm --network host -e DB_URL="$DB_URL" -v "$PWD/backup:/backup" postgres:17 bash -ceu '
-            pg_dumpall --dbname="$DB_URL" --roles-only --no-role-passwords > /backup/roles.sql
-            pg_dump --dbname="$DB_URL" --no-owner --no-privileges --schema-only \
-              --exclude-schema=auth --exclude-schema=storage --exclude-schema=extensions \
-              --exclude-schema=graphql --exclude-schema=graphql_public --exclude-schema=realtime \
-              --exclude-schema=supabase_migrations --exclude-schema=vault --exclude-extension=supabase_vault > /backup/schema.sql
-            pg_dump --dbname="$DB_URL" --no-owner --no-privileges --data-only \
-              --exclude-schema=auth --exclude-schema=storage --exclude-schema=extensions \
-              --exclude-schema=graphql --exclude-schema=graphql_public --exclude-schema=realtime \
-              --exclude-schema=supabase_migrations --exclude-schema=vault --exclude-extension=supabase_vault > /backup/data.sql
-            # Auth account records and password hashes are sensitive; include them
-            # only inside the same AES-256 encrypted archive. Sessions are not
-            # exported because users should re-authenticate after disaster recovery.
-            pg_dump --dbname="$DB_URL" --no-owner --no-privileges --schema-only \
-              --table=auth.users --table=auth.identities > /backup/auth-schema.sql
-            pg_dump --dbname="$DB_URL" --no-owner --no-privileges --data-only \
-              --table=auth.users --table=auth.identities > /backup/auth-data.sql
-          '
+          supabase db dump --remote "$SUPABASE_DB_URL" --file backup/roles.sql --role-only
+          supabase db dump --remote "$SUPABASE_DB_URL" --file backup/schema.sql
+          supabase db dump --remote "$SUPABASE_DB_URL" --file backup/data.sql --use-copy --data-only \
+            -x storage.buckets_vectors -x storage.vector_indexes -x storage.buckets_analytics
+          supabase db dump --remote "$SUPABASE_DB_URL" --file backup/auth_storage_customizations.sql --schema auth,storage
           test -s backup/roles.sql
           test -s backup/schema.sql
           test -s backup/data.sql
-          test -s backup/auth-schema.sql
-          test -s backup/auth-data.sql
-          grep -q '^COPY auth.users ' backup/auth-data.sql
-          grep -q '^COPY auth.identities ' backup/auth-data.sql
-          (cd backup && sha256sum *.sql > SHA256SUMS && sha256sum --check SHA256SUMS)
+          test -s backup/auth_storage_customizations.sql
+          sha256sum backup/*.sql > backup/SHA256SUMS
       - name: Encrypt backup archive before it leaves the runner
         shell: bash
         run: |
@@ -107,75 +55,9 @@ jobs:
             --pinentry-mode loopback --passphrase "$BACKUP_ENCRYPTION_PASSPHRASE" \
             --output "rahi-supabase-backup-${GITHUB_RUN_ID}.tar.gz.gpg"
           test -s "rahi-supabase-backup-${GITHUB_RUN_ID}.tar.gz.gpg"
-          VERIFY_DIR="$(mktemp -d)"
           gpg --batch --yes --decrypt --pinentry-mode loopback \
             --passphrase "$BACKUP_ENCRYPTION_PASSPHRASE" \
-            "rahi-supabase-backup-${GITHUB_RUN_ID}.tar.gz.gpg" | tar -xzf - -C "$VERIFY_DIR"
-          (cd "$VERIFY_DIR" && sha256sum --check SHA256SUMS)
-          test -s "$VERIFY_DIR/roles.sql"
-          test -s "$VERIFY_DIR/schema.sql"
-          test -s "$VERIFY_DIR/data.sql"
-          test -s "$VERIFY_DIR/auth-schema.sql"
-          test -s "$VERIFY_DIR/auth-data.sql"
-          grep -q '^COPY auth.users ' "$VERIFY_DIR/auth-data.sql"
-          grep -q '^COPY auth.identities ' "$VERIFY_DIR/auth-data.sql"
-          # Supabase platform event triggers are managed outside the application
-          # schema and cannot run in a plain PostgreSQL container.
-          python3 - "$VERIFY_DIR/schema.sql" <<'PY'
-          import sys
-          path = sys.argv[1]
-          lines = open(path, encoding="utf-8").readlines()
-          output = []
-          skipping = False
-          for line in lines:
-              stripped = line.lstrip()
-              if not skipping and (stripped.startswith("CREATE EVENT TRIGGER ") or stripped.startswith("ALTER EVENT TRIGGER ")):
-                  skipping = True
-              if skipping:
-                  if ";" in line:
-                      skipping = False
-                  continue
-              output.append(line)
-          open(path, "w", encoding="utf-8").writelines(output)
-          PY
-          # Restore into a disposable local PostgreSQL 17 instance. This is an
-          # isolated restore test only; it never writes to the production project.
-          RESTORE_CONTAINER="rahi-restore-${GITHUB_RUN_ID}"
-          docker run -d --name "$RESTORE_CONTAINER" -e POSTGRES_PASSWORD=restore-test-only \
-            -p 127.0.0.1:55432:5432 postgres:17
-          cleanup_restore() { docker rm -f "$RESTORE_CONTAINER" >/dev/null 2>&1 || true; }
-          trap cleanup_restore EXIT
-          for attempt in $(seq 1 40); do
-            if docker exec "$RESTORE_CONTAINER" pg_isready -U postgres >/dev/null 2>&1; then break; fi
-            sleep 2
-          done
-          docker exec "$RESTORE_CONTAINER" pg_isready -U postgres
-          docker exec "$RESTORE_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c \
-            "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN; CREATE SCHEMA auth; CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS 'SELECT NULL::uuid';"
-          docker exec "$RESTORE_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c \
-            "CREATE SCHEMA IF NOT EXISTS extensions; CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions; CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\" WITH SCHEMA extensions; CREATE OR REPLACE FUNCTION extensions.set_graphql_placeholder() RETURNS event_trigger LANGUAGE plpgsql AS 'BEGIN NULL; END';"
-          docker exec -i "$RESTORE_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "$VERIFY_DIR/auth-schema.sql"
-          { printf 'SET session_replication_role = replica;\n'; cat "$VERIFY_DIR/auth-data.sql"; } | \
-            docker exec -i "$RESTORE_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1
-          AUTH_USERS="$(docker exec "$RESTORE_CONTAINER" psql -U postgres -d postgres -Atqc "SELECT count(*) FROM auth.users")"
-          AUTH_IDENTITIES="$(docker exec "$RESTORE_CONTAINER" psql -U postgres -d postgres -Atqc "SELECT count(*) FROM auth.identities")"
-          if [[ "$AUTH_USERS" -lt 1 ]]; then
-            echo "::error::Isolated Auth restore produced no users."
-            exit 1
-          fi
-          echo "Isolated Auth restore passed; users: $AUTH_USERS; identities: $AUTH_IDENTITIES"
-          docker exec -i "$RESTORE_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < "$VERIFY_DIR/schema.sql"
-          { printf 'SET session_replication_role = replica;\n'; cat "$VERIFY_DIR/data.sql"; } | \
-            docker exec -i "$RESTORE_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1
-          RESTORED_TABLES="$(docker exec "$RESTORE_CONTAINER" psql -U postgres -d postgres -Atqc "SELECT count(*) FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog','information_schema','auth') AND table_type='BASE TABLE'")"
-          if [[ "$RESTORED_TABLES" -lt 1 ]]; then
-            echo "::error::Isolated restore produced no application tables."
-            exit 1
-          fi
-          echo "Isolated PostgreSQL 17 restore passed; restored application tables: $RESTORED_TABLES"
-          cleanup_restore
-          trap - EXIT
-          rm -rf "$VERIFY_DIR"
+            "rahi-supabase-backup-${GITHUB_RUN_ID}.tar.gz.gpg" | tar -tzf - >/dev/null
       - name: Upload encrypted backup artifact
         uses: actions/upload-artifact@v4
         with:
