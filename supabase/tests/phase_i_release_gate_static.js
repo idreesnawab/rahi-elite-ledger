@@ -13,7 +13,7 @@ for(const phrase of [
  'Real Android/desktop airplane-mode test',
  'dedicated test Auth user',
  'balance `-$0.16`',
- 'The candidate preview has not yet been confirmed as deployed'
+ 'A branch-scoped Netlify preview is deployed and ready'
 ]) assert.ok(report.includes(phrase),'Release report missing safety statement: '+phrase);
 assert.match(workflow,/ultimate-release-candidate-2026-12-30/,'Validation workflow must cover the release candidate');
 assert.match(worker,/url\.pathname\.endsWith\('\/customer-portal\.html'\)/,'Customer portal must remain network-only');
