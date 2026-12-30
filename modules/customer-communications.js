@@ -18,7 +18,7 @@ function renderWhatsAppHelper(){
 }
 function updateWhatsAppTemplate(){
  const c=customer(),key=$('waTemplate')?.value||'followup',template=templates[key]||templates.followup;
- if($('waPhone')&&c&&!$('waPhone').value)$('waPhone').value=c.phone||'';
+ if($('waPhone'))$('waPhone').value=c?.phone||'';
  if($('waMessage'))$('waMessage').value=template.replaceAll('{name}',c?.name||'Customer').replaceAll('{details}',$('waDetails')?.value.trim()||'[add a verified update]');
 }
 function openWhatsAppChat(){
