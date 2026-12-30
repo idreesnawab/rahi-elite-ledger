@@ -1,4 +1,7 @@
 -- Phase D: branch-scoped booking-linked hotel and transport operations.
+create unique index if not exists bookings_id_branch_unique on public.bookings(id,branch_id);
+create unique index if not exists customers_id_branch_unique on public.customers(id,branch_id);
+create unique index if not exists suppliers_id_branch_unique on public.suppliers(id,branch_id);
 create table if not exists public.service_operations (
  id uuid primary key default gen_random_uuid(),
  branch_id uuid not null references public.branches(id) on delete cascade,
