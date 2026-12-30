@@ -29,7 +29,8 @@ for(const name of rpcHandlers)if(!source.includes("name==='"+name+"'")&&!source.
 if(!source.includes("kind:'rpc'")||!source.includes("status:'pending'"))throw new Error('Offline RPC durable queue missing.');
 if(!source.includes("client.auth.getSession()"))throw new Error('Offline session guard missing.');
 if(!serviceWorker.includes('rahi-elite-v11-shell-v14'))throw new Error('Offline shell cache version was not refreshed.');
-for(const token of ['crm_leads','crm_followups'])if(!source.includes(token)||!app.includes('CRM & Enquiries'))throw new Error('CRM offline data path missing: '+token);\nfor(const token of ['./modules/module-registry.js','./modules/shared-services.js'])if(!serviceWorker.includes(token)||!app.includes(token))throw new Error('Modular offline asset is not linked and precached: '+token);
+for(const token of ['crm_leads','crm_followups'])if(!source.includes(token)||!app.includes('CRM & Enquiries'))throw new Error('CRM offline data path missing: '+token);
+for(const token of ['./modules/module-registry.js','./modules/shared-services.js'])if(!serviceWorker.includes(token)||!app.includes(token))throw new Error('Modular offline asset is not linked and precached: '+token);
 for(const token of ['پہلی بار لاگ اِن کرنے کے لیے انٹرنیٹ کنکشن ضروری ہے۔','Pending changes remain saved locally and have not been uploaded.'])if(!app.includes(token))throw new Error('Offline UI safeguard missing: '+token);
 if(!app.includes('.keyboard-hint{display:none!important}'))throw new Error('Nonessential keyboard hint must remain hidden by default.');
 if(!app.includes('id="offlineStatus" class="offline-status" role="status" aria-live="polite"></div>'))throw new Error('Offline status area must start empty and remain available for important alerts.');
