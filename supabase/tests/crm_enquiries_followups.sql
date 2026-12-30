@@ -8,7 +8,7 @@ do $$ begin
  if not has_table_privilege('authenticated','public.crm_leads','select') then raise exception 'Authenticated CRM read grant missing'; end if;
  if (select count(*) from pg_policies where schemaname='public' and tablename='crm_leads')<>4 then raise exception 'CRM lead policies incomplete'; end if;
  if (select count(*) from pg_policies where schemaname='public' and tablename='crm_followups')<>4 then raise exception 'CRM follow-up policies incomplete'; end if;
-end $;
+end $$;
 do $$
 begin
  if (select count(*) from pg_trigger where tgrelid in ('public.crm_leads'::regclass,'public.crm_followups'::regclass) and not tgisinternal and tgname in ('crm_leads_branch_guard','crm_followups_branch_guard'))<>2 then
