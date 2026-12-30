@@ -50,7 +50,8 @@ begin
   raise exception 'Authentication required' using errcode='42501';
  end if;
  select * into v_access from public.customer_portal_access
-  where auth_user_id=v_uid and is_active=true;
+  where auth_user_id=v_uid and is_active=true
+  and exists(select 1 from public.branches b where b.id=customer_portal_access.branch_id and b.is_active=true);
  if not found then
   raise exception 'Customer portal access is not enabled for this account' using errcode='42501';
  end if;
