@@ -164,6 +164,9 @@ jobs:
       - name: Apply server idempotency for offline transfers and verify replay safety
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261229122333_v11_offline_transfer_idempotency.sql && psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/offline_transfer_idempotency.sql
 
+      - name: Apply branch-scoped CRM enquiries and follow-ups
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261230220000_crm_enquiries_followups.sql && psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/crm_enquiries_followups.sql
+
       - name: Final public schema security gate
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/security_final_audit.sql
 
