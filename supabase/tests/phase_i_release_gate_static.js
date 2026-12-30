@@ -1,0 +1,13 @@
+'use strict';
+const fs=require('node:fs');
+const assert=require('node:assert/strict');
+const report=fs.readFileSync('docs/PHASE-I-FINAL-QA-RELEASE.md','utf8');
+const workflow=fs.readFileSync('.github/workflows/validate-v11.yml','utf8');
+const worker=fs.readFileSync('service-worker.js','utf8');
+const portal=fs.readFileSync('customer-portal.html','utf8');
+for(const phrase of ['Development validation: PASS. Production release: NOT APPROVED / NOT READY.','divergent','624 commits ahead / 90 behind','Real Android/desktop airplane-mode test','dedicated test Auth user','No production Supabase migration']) assert.ok(report.includes(phrase),'Release report missing safety statement: '+phrase);
+assert.match(workflow,/ultimate-development-2026-12-30/,'Validation workflow must cover the Ultimate branch');
+assert.match(worker,/url\.pathname\.endsWith\('\/customer-portal\.html'\)/,'Customer portal must remain network-only');
+assert.doesNotMatch(portal,/signUp\s*\(/i,'Customer portal must not expose public self-registration');
+assert.match(report,/Do not merge the development branch directly into main/);
+console.log('Phase I release-gate checks passed: CI branch coverage, portal network-only boundary, no public signup, production isolation and merge-blocker documented.');
