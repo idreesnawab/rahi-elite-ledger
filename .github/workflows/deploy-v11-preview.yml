@@ -8,6 +8,7 @@ on:
       - "index.html"
       - "offline-db.js"
       - "service-worker.js"
+      - "modules/**"
       - "rahi-elite-logo*"
       - "_headers"
       - ".github/workflows/deploy-v11-preview.yml"
@@ -42,6 +43,8 @@ jobs:
         run: |
           mkdir -p dist
           cp index.html offline-db.js service-worker.js dist/
+          mkdir -p dist/modules
+          cp modules/*.js dist/modules/
           cp rahi-elite-logo* dist/ 2>/dev/null || true
           cp _headers dist/
 
