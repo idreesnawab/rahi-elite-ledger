@@ -13,14 +13,14 @@ Date: 2026-12-30
 
 ## Automated validation
 
-The release-candidate CI run `52818619644` completed successfully on source revision `174423a096eba97ae8fb866db6561bc4fe259301`:
+The latest release-candidate CI run `52819109466` completed successfully on revision `80a33e47bd7e47fa6eb1409124e2d712e2193d53`:
 - `syntax`: PASS
 - `backup-restore`: PASS
 - `migration`: PASS
 
 The migration job ran against an isolated PostgreSQL fixture, not the production Supabase database. It exercised the new CRM, hotel/transport, quotations/private documents, staff tasks and customer portal migrations with their SQL checks. The backup/restore job restored typed JSON backup data into an isolated test database and verified the records.
 
-A subsequent release-gate assertion was added for the branch-scoped Netlify preview workflow; its follow-up CI run must also pass before the code candidate is called fully validated.
+The successful run also includes the final release-gate assertions for the branch-scoped Netlify preview, portal network-only boundary, no public self-registration and production deployment safety.
 
 ## Production Supabase read-only audit
 
