@@ -176,6 +176,9 @@ jobs:
       - name: Apply quotations and private document centre
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261230233000_quotations_private_documents.sql && psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/quotations_private_documents.sql
 
+      - name: Apply branch-scoped staff tasks and activity audit
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261230240000_staff_tasks_owner_dashboard.sql && psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/staff_tasks_owner_dashboard.sql
+
       - name: Final public schema security gate
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/security_final_audit.sql
 
