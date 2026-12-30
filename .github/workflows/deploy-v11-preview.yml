@@ -62,3 +62,5 @@ jobs:
 # Redeploy the latest mobile passphrase dialog fix.
 
 # Redeploy after dashboard notification visibility cleanup.
+
+# Trigger preview deployment after nonessential UI label cleanup.
