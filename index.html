@@ -73,12 +73,12 @@ input,select,textarea{width:100%;padding:11px 12px;border:1px solid #d5dce5;bord
  .print-brand-header strong{display:block;font-size:17px;letter-spacing:.5px;margin-bottom:5px}
  .print-brand-header span{display:block;font-size:9px;color:#536174}
 }
-.offline-status{display:none;position:fixed;right:12px;bottom:12px;z-index:9999;background:#10233f;color:#fff;border:1px solid #b8862b;border-radius:9px;padding:8px 12px;font-size:11px;box-shadow:0 4px 16px #10233f30;max-width:min(92vw,420px)}.offline-status.visible{display:block}.offline-status.ready{background:#155b3b}.offline-status.warn{background:#7a4b12}
+.offline-status{display:none;position:fixed;right:12px;bottom:12px;z-index:9999;background:#10233f;color:#fff;border:1px solid #b8862b;border-radius:9px;padding:8px 12px;font-size:11px;box-shadow:0 4px 16px #10233f30;max-width:min(92vw,420px)}.offline-status.visible{display:block}.offline-status.ready{background:#155b3b}.offline-status.warn{background:#7a4b12}.keyboard-hint{display:none!important}
 </style></head>
 <body>
 <div class="print-brand-header"><img style="clip-path:inset(0 8%)" src="rahi-elite-logo-new.jpg" alt="RAHI ELITE logo"><div><strong>RAHI ELITE TRAVEL AGENCY</strong><span>03036520008 | 03496520004 · 2nd Floor, Makkah Tower, Main Bazar, Timergara, Lower Dir</span></div></div>
 <header><div class="brand"><div class="brandmark"><img style="clip-path:inset(0 8%)" src="rahi-elite-logo-new.jpg" alt="RAHI ELITE TRAVEL AGENCY" /></div><div><h1>RAHI ELITE TRAVEL AGENCY</h1><p>LEDGER & MANAGEMENT • V11 MULTI-BRANCH</p></div></div></header>
-<div id="offlineStatus" class="offline-status" role="status">Offline storage: initializing…</div>
+<div id="offlineStatus" class="offline-status" role="status" aria-live="polite"></div>
 <div id="offlineConflictPanel" class="hidden" style="max-width:1500px;margin:8px auto;padding:12px 18px;border:1px solid #d9a441;background:#fff8e8;border-radius:10px"></div>
 <section id="loginPanel" class="login-wrap"><div class="panel"><div class="login-brand"><div class="brandmark"><img style="clip-path:inset(0 8%)" src="rahi-elite-logo-new.jpg" alt="RAHI ELITE TRAVEL AGENCY" /></div><h2>Owner Login</h2><p class="muted">Secure agency management portal</p></div><label>Email</label><input id="email" type="email" autocomplete="username" placeholder="Owner email"><label>Password</label><input id="password" type="password" autocomplete="current-password" placeholder="Password"><button id="loginButton" class="gold" style="width:100%" onclick="login()">Sign In</button><div id="loginMsg"></div></div></section>
 <div id="app" class="shell hidden">
