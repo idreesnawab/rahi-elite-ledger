@@ -12,7 +12,7 @@ assert.doesNotMatch(portal,/signUp\s*\(/i,'Customer portal must not expose publi
 assert.match(report,/Do not merge the development branch directly into main/);
 console.log('Phase I release-gate checks passed: CI branch coverage, portal network-only boundary, no public signup, production isolation and merge-blocker documented.');
 const deploy=fs.readFileSync('.github/workflows/deploy-v11-preview.yml','utf8');
-assert.match(deploy,/--alias="\\$\{GITHUB_REF_NAME\}"/,'Preview deployment must use a branch-scoped alias');
+assert.match(deploy,/--alias="\$\{GITHUB_REF_NAME\}"/,'Preview deployment must use a branch-scoped alias');
 assert.match(deploy,/cp -R modules dist\/modules/,'Preview must include feature modules');
 assert.match(deploy,/customer-portal\.html/,'Preview must include customer portal page');
 assert.doesNotMatch(deploy,/--prod(?:\s|$)|--prod-if-unlocked/,'Preview workflow must never publish production');
