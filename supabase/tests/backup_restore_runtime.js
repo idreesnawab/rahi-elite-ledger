@@ -335,7 +335,7 @@ async function runOfflineBackupChecks(cacheComplete = true) {
   const complete = await runRestore();
   const expectedUpserts = ['currency_exchange_rates','customers','suppliers','bookings','umrah_groups','invoices',
     'umrah_cases','umrah_pilgrims','umrah_arrangements','tickets','visas','cashbook_transfers',
-    'transactions','customer_payments','supplier_bills','supplier_payments'];
+    'transactions','customer_payments','supplier_bills','supplier_payments','staff_tasks'];
   assert.deepEqual(complete.calls.filter(x => x.kind === 'upsert').map(x => x.table), expectedUpserts);
   assert.deepEqual(complete.calls.filter(x => x.kind === 'rpc').map(x => x.name), [
     'restore_v11_branch_transfer_record','restore_v11_voucher_record','restore_customer_refund_record'
