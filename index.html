@@ -309,6 +309,7 @@ input,select,textarea{width:100%;padding:11px 12px;border:1px solid #d5dce5;bord
 <script src="./offline-db.js?v=10"></script>
 <script src="./modules/module-registry.js?v=1"></script>
 <script src="./modules/shared-services.js?v=1"></script>
+<script src="./modules/document-center.js?v=1"></script>
 <script>
 const SUPABASE_URL='https://imnzvupmnjgfbqvmihdj.supabase.co';
 const SUPABASE_KEY='sb_publishable_S-rNGpfXghQ7TragkiMyrQ_5CZlK5Jx';
@@ -1455,4 +1456,4 @@ async function saveServiceOperation(){
 }
 async function deleteServiceOperation(id){if(!confirm('Delete this hotel / transport service record?'))return;const {error}=await db.from('service_operations').delete().eq('id',id).eq('branch_id',activeBranchId);if(error)return message(error.message,true);await refreshAll();}
 function printServiceOperation(id){const x=serviceOperations.find(y=>y.id===id);if(!x)return;const b=bookings.find(y=>y.id===x.booking_id),c=customers.find(y=>y.id===x.customer_id),s=suppliers.find(y=>y.id===x.supplier_id),w=window.open('','_blank');if(!w)return message('Allow pop-ups to print service voucher.',true);w.document.write('<!doctype html><html><head><meta charset="utf-8"><title>Service Voucher</title><style>body{font:14px Arial;padding:28px;color:#10233f}h1{border-bottom:2px solid #b8862b;padding-bottom:10px}table{width:100%;border-collapse:collapse}td{padding:10px;border:1px solid #ddd}td:first-child{font-weight:bold;width:32%}</style></head><body><h1>RAHI ELITE TRAVEL AGENCY</h1><h2>'+esc(x.service_type.toUpperCase())+' SERVICE VOUCHER</h2><table><tr><td>Customer</td><td>'+esc(c?.name||'')+'</td></tr><tr><td>Booking</td><td>'+esc(b?.destination||'')+'</td></tr><tr><td>Provider</td><td>'+esc(s?.name||x.service_name)+'</td></tr><tr><td>Location</td><td>'+esc(x.location||'')+'</td></tr><tr><td>Dates</td><td>'+esc(x.start_date||'')+' to '+esc(x.end_date||'')+'</td></tr><tr><td>Details</td><td>'+esc(x.service_details||'')+'</td></tr><tr><td>Confirmation</td><td>'+esc(x.confirmation_reference||'')+'</td></tr><tr><td>Status</td><td>'+esc(x.status)+'</td></tr><tr><td>Notes</td><td>'+esc(x.notes||'')+'</td></tr></table><script>window.onload=()=>window.print();<\\/script></body></html>');w.document.close();}
-</script><script src="./modules/document-center.js?v=1"></script></body></html>
+</script></body></html>
