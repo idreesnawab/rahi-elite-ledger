@@ -20,7 +20,7 @@ const SUPABASE_URL='https://imnzvupmnjgfbqvmihdj.supabase.co';
 const SUPABASE_KEY='sb_publishable_S-rNGpfXghQ7TragkiMyrQ_5CZlK5Jx';
 const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const IS_NONPRODUCTION_PREVIEW=location.hostname!=='rahieliteledger.netlify.app'&&location.hostname.endsWith('--rahieliteledger.netlify.app');
-if(IS_NONPRODUCTION_PREVIEW){const n=$('previewSafetyNotice');if(n){n.classList.remove('hidden');n.textContent='PREVIEW ONLY — customer sign-in is disabled here to protect live production records. Use this address for visual review only.';}['email','password','signIn'].forEach(id=>{const el=$(id);if(el)el.disabled=true;});}
+if(IS_NONPRODUCTION_PREVIEW){const n=document.getElementById('previewSafetyNotice');if(n){n.classList.remove('hidden');n.textContent='PREVIEW ONLY — customer sign-in is disabled here to protect live production records. Use this address for visual review only.';}['email','password','signIn'].forEach(id=>{const el=document.getElementById(id);if(el)el.disabled=true;});}
 const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function showMessage(id,msg){$(id).textContent=msg;$(id).classList.remove('hidden');}
 async function signIn(){if(IS_NONPRODUCTION_PREVIEW){return showMessage('loginMessage','Preview mode: customer sign-in is disabled.');}const email=$('email').value.trim(),password=$('password').value;if(!email||!password)return showMessage('loginMessage','Enter your email and password.');$('signIn').disabled=true;const {error}=await db.auth.signInWithPassword({email,password});$('signIn').disabled=false;if(error)return showMessage('loginMessage',error.message);await loadPortal();}
