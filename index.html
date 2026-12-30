@@ -1362,7 +1362,7 @@ $('backupFile').addEventListener('change',async e=>{
   const parsed=JSON.parse(await file.text());
   const baseTables=['customers','bookings','umrah_cases','tickets','visas'];
   const financeTables=['transactions','vouchers','suppliers','invoices','customer_payments','customer_refunds','supplier_bills','supplier_payments','cashbook_transfers'];
-  const optionalTables=['currency_exchange_rates','umrah_groups','umrah_pilgrims','umrah_arrangements'];
+  const optionalTables=['currency_exchange_rates','umrah_groups','umrah_pilgrims','umrah_arrangements','staff_tasks'];
   const allowed=[...baseTables,...financeTables,...optionalTables,'branch_transfers'];
   const required=parsed.schema_version===2?[...baseTables,...(v11Role==='staff'?[]:financeTables),...(v11Role==='owner'?['branch_transfers']:[])]:[...baseTables,...(v11Role==='staff'?[]:financeTables.filter(k=>!['vouchers','customer_refunds','cashbook_transfers'].includes(k)))];
   if(parsed.app!=='RAHI ELITE LEDGER'||parsed.version!==11||parsed.backup_type!=='branch-data-v11'||parsed.branch_id!==activeBranchId||!parsed.tables||typeof parsed.tables!=='object'||Array.isArray(parsed.tables))throw new Error('Invalid V11 backup or the file belongs to another branch.');
