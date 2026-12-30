@@ -5,8 +5,8 @@
  */
 (function(){
  'use strict';
- const DB_NAME='rahi-elite-ledger-local', DB_VERSION=5;
- const TABLES=['profiles','branches','branch_memberships','branch_member_permissions','customers','service_operations','crm_leads','crm_followups','transactions','bookings','suppliers','invoices','customer_payments','customer_refunds','vouchers','supplier_bills','supplier_payments','cashbook_transfers','currency_exchange_rates','tickets','visas','umrah_groups','umrah_cases','umrah_pilgrims','umrah_arrangements','branch_transfers','backup_history','supplier_ledger_summary','supplier_payment_statement'];
+ const DB_NAME='rahi-elite-ledger-local', DB_VERSION=6;
+ const TABLES=['profiles','branches','branch_memberships','branch_member_permissions','customers','service_operations','travel_quotes','agency_documents','crm_leads','crm_followups','transactions','bookings','suppliers','invoices','customer_payments','customer_refunds','vouchers','supplier_bills','supplier_payments','cashbook_transfers','currency_exchange_rates','tickets','visas','umrah_groups','umrah_cases','umrah_pilgrims','umrah_arrangements','branch_transfers','backup_history','supplier_ledger_summary','supplier_payment_statement'];
  const STORES=[...TABLES,'outbox','sync_meta'];
  let dbPromise,encryptionKey=null;
  const clone=x=>x==null?x:JSON.parse(JSON.stringify(x));
@@ -97,7 +97,7 @@
   if(scopeBranch)await api.setMeta('branch_cache:'+scopeBranch+':'+table,{complete:true,record_count:rows.length,updated_at:new Date().toISOString()});
  }
  async function enqueue(item){const row={...clone(item),mutation_id:item.mutation_id||('local-'+uuid()),status:'pending',created_at:item.created_at||new Date().toISOString(),attempts:0},p=await seal('outbox',row);await runTx(['outbox'],'readwrite',s=>request(s.outbox.put(p)));try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}return row;}
- const TABLE_MODULE={service_operations:'bookings',customers:'customers',crm_leads:'customers',crm_followups:'customers',transactions:'transactions',bookings:'bookings',suppliers:'suppliers',invoices:'invoices',customer_payments:'customer_payments',customer_refunds:'customer_refunds',vouchers:'vouchers',supplier_bills:'supplier_bills',supplier_payments:'supplier_payments',cashbook_transfers:'cashbook',currency_exchange_rates:'currency_rates',tickets:'tickets',visas:'visas',umrah_groups:'umrah_cases',umrah_cases:'umrah_cases',umrah_pilgrims:'umrah_cases',umrah_arrangements:'umrah_cases'};
+ const TABLE_MODULE={service_operations:'bookings',travel_quotes:'bookings',agency_documents:'customers',customers:'customers',crm_leads:'customers',crm_followups:'customers',transactions:'transactions',bookings:'bookings',suppliers:'suppliers',invoices:'invoices',customer_payments:'customer_payments',customer_refunds:'customer_refunds',vouchers:'vouchers',supplier_bills:'supplier_bills',supplier_payments:'supplier_payments',cashbook_transfers:'cashbook',currency_exchange_rates:'currency_rates',tickets:'tickets',visas:'visas',umrah_groups:'umrah_cases',umrah_cases:'umrah_cases',umrah_pilgrims:'umrah_cases',umrah_arrangements:'umrah_cases'};
  async function localContext(client){
   const auth=await client?.auth?.getSession?.(),user=auth?.data?.session?.user;if(!user?.id)return null;
   const [profiles,memberships,permissionRows,branches]=await Promise.all([all('profiles'),all('branch_memberships'),all('branch_member_permissions'),all('branches')]);
