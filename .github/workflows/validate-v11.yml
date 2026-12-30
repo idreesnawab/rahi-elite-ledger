@@ -27,7 +27,7 @@ jobs:
           node -e "const fs=require('fs');const html=fs.readFileSync('index.html','utf8');const match=html.match(/<script>([\\s\\S]*?)<\\/script>\\s*<\\/body>/i);if(!match)throw new Error('Inline application script not found');fs.writeFileSync('/tmp/rahi-app.js',match[1]);"
           node --check /tmp/rahi-app.js
       - name: Check modular framework syntax and runtime contracts
-        run: node --check modules/module-registry.js && node --check modules/shared-services.js && node supabase/tests/module_framework_runtime.js && node supabase/tests/crm_runtime_static.js && node supabase/tests/booking_service_operations_static.js
+        run: node --check modules/module-registry.js && node --check modules/shared-services.js && node --check modules/document-center.js && node supabase/tests/module_framework_runtime.js && node supabase/tests/quotation_documents_static.js && node supabase/tests/crm_runtime_static.js && node supabase/tests/booking_service_operations_static.js
       - name: Check offline data layer syntax and safeguards
         run: npm install --no-save fake-indexeddb@6 && node --check offline-db.js && node supabase/tests/offline_db_static.js && node supabase/tests/offline_db_runtime.js && node supabase/tests/offline_sync_runtime.js
       - name: Verify role-aware backup restore safeguards
@@ -169,6 +169,12 @@ jobs:
 
       - name: Apply branch-scoped CRM enquiries and follow-ups
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261230220000_crm_enquiries_followups.sql && psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/crm_enquiries_followups.sql
+
+      - name: Prepare isolated Supabase Storage schema fixture
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/fixtures/storage_schema.sql
+
+      - name: Apply quotations and private document centre
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261230233000_quotations_private_documents.sql && psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/quotations_private_documents.sql
 
       - name: Final public schema security gate
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/security_final_audit.sql
