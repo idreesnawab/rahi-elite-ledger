@@ -40,6 +40,7 @@
   [
     ['dashboard','Dashboard','overview','dashboard'],
     ['customers','Customers','sales','customers'],
+    ['crm','CRM & Enquiries','sales','customers'],
     ['transactions','Transactions','finance','transactions'],
     ['vouchers','Vouchers','finance','vouchers'],
     ['bookings','Bookings','operations','bookings'],
