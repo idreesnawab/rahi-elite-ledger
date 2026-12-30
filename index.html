@@ -73,7 +73,7 @@ input,select,textarea{width:100%;padding:11px 12px;border:1px solid #d5dce5;bord
  .print-brand-header strong{display:block;font-size:17px;letter-spacing:.5px;margin-bottom:5px}
  .print-brand-header span{display:block;font-size:9px;color:#536174}
 }
-.offline-status{position:fixed;right:12px;bottom:12px;z-index:9999;background:#10233f;color:#fff;border:1px solid #b8862b;border-radius:9px;padding:8px 12px;font-size:11px;box-shadow:0 4px 16px #10233f30;max-width:min(92vw,420px)}.offline-status.ready{background:#155b3b}.offline-status.warn{background:#7a4b12}
+.offline-status{display:none;position:fixed;right:12px;bottom:12px;z-index:9999;background:#10233f;color:#fff;border:1px solid #b8862b;border-radius:9px;padding:8px 12px;font-size:11px;box-shadow:0 4px 16px #10233f30;max-width:min(92vw,420px)}.offline-status.visible{display:block}.offline-status.ready{background:#155b3b}.offline-status.warn{background:#7a4b12}
 </style></head>
 <body>
 <div class="print-brand-header"><img style="clip-path:inset(0 8%)" src="rahi-elite-logo-new.jpg" alt="RAHI ELITE logo"><div><strong>RAHI ELITE TRAVEL AGENCY</strong><span>03036520008 | 03496520004 · 2nd Floor, Makkah Tower, Main Bazar, Timergara, Lower Dir</span></div></div>
@@ -101,7 +101,7 @@ input,select,textarea{width:100%;padding:11px 12px;border:1px solid #d5dce5;bord
 <button class="navbtn" data-tab="backup" onclick="showTab('backup')"><span class="navico">⬇</span>Backup</button>
 <button class="navbtn hidden" data-tab="team" onclick="showTab('team')"><span class="navico">♧</span>Team Access</button>
 <div class="side-label" style="margin-top:15px">ACCOUNT</div><button class="navbtn" onclick="refreshAll()"><span class="navico">↻</span>Refresh Data</button><button class="navbtn" onclick="logout()"><span class="navico">⇥</span>Logout</button></aside>
-<main><section class="panel welcome no-print"><div><strong id="welcome">RAHI ELITE Dashboard</strong><div class="muted">Secure Supabase connection • V11 Workspace</div></div><span class="subtle">Business Management</span><span class="keyboard-hint" aria-label="Keyboard shortcuts">F2: Search • Ctrl+Alt+1–9: Switch modules • Ctrl+Alt+N: New entry</span></section><section class="panel no-print" id="branchContext" style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap"><div><div class="subtle">V11 WORKSPACE</div><strong id="roleLabel">Loading access…</strong><div class="muted" id="branchHelp">Branch-scoped workspace</div></div><div style="min-width:210px"><label for="activeBranch">Active Branch</label><select id="activeBranch" onchange="changeBranch(this.value)" style="margin:5px 0 0"></select></div></section>
+<main><section class="panel welcome no-print"><div><strong id="welcome">RAHI ELITE Dashboard</strong><div class="muted">Secure Supabase connection • V11 Workspace</div></div><span class="subtle">Business Management</span></section><section class="panel no-print" id="branchContext" style="display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap"><div><div class="subtle">V11 WORKSPACE</div><strong id="roleLabel">Loading access…</strong><div class="muted" id="branchHelp">Branch-scoped workspace</div></div><div style="min-width:210px"><label for="activeBranch">Active Branch</label><select id="activeBranch" onchange="changeBranch(this.value)" style="margin:5px 0 0"></select></div></section>
 <section id="dashboardTab" class="panel"><h2>Dashboard Overview</h2><div class="grid"><div class="stat"><small>Total Customers</small><strong id="customerCount">0</strong></div><div class="stat"><small>Total Suppliers</small><strong id="supplierCount">0</strong></div><div class="stat"><small>Total Bookings</small><strong id="bookingCount">0</strong></div><div class="stat"><small>Income · PKR</small><strong id="incomeTotal">0</strong></div><div class="stat"><small>Expenses · PKR</small><strong id="expenseTotal">0</strong></div><div class="stat"><small>Net Income · PKR</small><strong id="balanceTotal">0</strong></div><div class="stat"><small>Pending Balance · PKR</small><strong id="pendingTotal">0</strong></div></div><p class="muted">Financial totals remain separate by currency. No automatic conversion is applied to original accounting records.</p><h3>Currency-wise Balances</h3><div id="currencyDashboard" class="grid"></div></section>
 <section id="currencyTab" class="panel hidden">
  <div class="topline"><div><h2>Multi-Currency Management</h2><div class="muted">PKR, SAR and USD balances remain separate in original records.</div></div><span class="pill">PKR • SAR • USD</span></div>
@@ -284,24 +284,25 @@ async function initOfflineFoundation(){
   rahiLocalDbReady=true;
   if('serviceWorker' in navigator){
    try{await navigator.serviceWorker.register('./service-worker.js');await navigator.serviceWorker.ready;}
-   catch(swError){if(status){status.className='offline-status warn';status.textContent='Local database ready • Offline app cache could not register: '+swError.message;}return;}
+   catch(swError){if(status){status.className='offline-status warn visible';status.textContent='Offline app cache could not register: '+swError.message;}return;}
   }
-  if(status){status.className='offline-status ready';status.textContent='Local database ready'+('serviceWorker' in navigator?' • App shell cached':'');}
   window.dispatchEvent(new CustomEvent('rahi-offline-ready',{detail:info}));
   refreshOfflineStatus();
  }catch(error){
-  if(status){status.className='offline-status warn';status.textContent='Offline storage unavailable: '+(error.message||String(error));}
+  if(status){status.className='offline-status warn visible';status.textContent='Offline storage unavailable: '+(error.message||String(error));}
  }
 }
 async function refreshOfflineStatus(){
  const status=document.getElementById('offlineStatus');if(!status||!rahiLocalDbReady)return;
  try{
   const summary=await window.RahiOfflineDB.syncSummary(),count=summary.pending,online=navigator.onLine;
-  if(summary.locked){status.className='offline-status warn';status.textContent='Offline data encrypted • Unlock after login to view sync status.';return;}
-  status.className='offline-status '+(count||summary.conflicts||summary.failed?'warn':'ready');
-  status.textContent=(online?'Online':'Offline')+' • Pending: '+count+' • Synced: '+summary.synced+' • Conflicts: '+summary.conflicts+' • Failed: '+summary.failed+(online?' • Auto-sync enabled':' • Changes remain saved on this device.');
+  if(summary.locked){status.classList.remove('visible');return;}
+  const needsAttention=!online||count>0||summary.conflicts>0||summary.failed>0;
+  status.className='offline-status '+(needsAttention?'warn visible':'ready');
+  if(needsAttention)status.textContent=(online?'Online':'Offline')+' • Pending: '+count+' • Synced: '+summary.synced+' • Conflicts: '+summary.conflicts+' • Failed: '+summary.failed+(online?' • Sync needs attention':' • Changes remain saved on this device.');
+  else status.classList.remove('visible');
   await renderOfflineConflicts();
- }catch(e){status.className='offline-status warn';status.textContent='Local data status unavailable: '+e.message;}
+ }catch(e){status.className='offline-status warn visible';status.textContent='Local data status unavailable: '+e.message;}
 }
 async function renderOfflineConflicts(){
  const host=document.getElementById('offlineConflictPanel');if(!host||!window.RahiOfflineDB)return;
