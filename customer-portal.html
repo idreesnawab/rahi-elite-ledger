@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RAHI ELITE | Customer Portal</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--navy:#10233f;--gold:#b8862b;--bg:#f3f5f8;--line:#e5e9ef}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#172235;font:14px Arial,sans-serif}header{background:var(--navy);color:#fff;border-bottom:4px solid var(--gold);padding:18px;text-align:center}header h1{margin:0;font:700 22px Georgia,serif}header p{margin:7px 0 0;color:#e8d6b3;font-size:11px;letter-spacing:1px}.wrap{max-width:1000px;margin:24px auto;padding:0 14px}.card{background:#fff;border:1px solid var(--line);border-radius:13px;padding:18px;margin-bottom:14px;box-shadow:0 4px 16px #10233f0a}h2{margin:0 0 12px;color:var(--navy);font:700 18px Georgia,serif}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}.item{border:1px solid var(--line);border-radius:10px;padding:12px;background:#fff}label{display:block;font-weight:bold;font-size:11px;margin:10px 0 5px}input{width:100%;padding:12px;border:1px solid #cfd7e2;border-radius:8px;font:inherit}button{border:0;border-radius:8px;background:var(--navy);color:#fff;padding:11px 15px;font-weight:bold;cursor:pointer}button.gold{background:var(--gold)}.muted{color:#667085;font-size:12px}.status{padding:10px;border-radius:8px;background:#fff8e8;color:#76551a;margin-top:10px}.hidden{display:none!important}.pill{display:inline-block;padding:4px 8px;border-radius:30px;background:#edf2f7;font-size:11px;font-weight:bold}.right{float:right}table{width:100%;border-collapse:collapse}td,th{padding:10px;border-bottom:1px solid var(--line);text-align:left;font-size:12px}th{color:var(--navy);background:#f7f8fa}@media(max-width:560px){.wrap{margin:12px auto}.card{padding:13px}header h1{font-size:18px}.right{float:none;display:block;margin-top:10px}}
+</style></head><body>
+<header><h1>RAHI ELITE TRAVEL AGENCY</h1><p>SECURE CUSTOMER PORTAL</p></header>
+<main class="wrap">
+<section id="login" class="card" style="max-width:440px;margin:28px auto"><h2>Customer Sign In</h2><p class="muted">Use the account details provided by RAHI ELITE. Portal access must be enabled by the agency.</p><label>Email</label><input id="email" type="email" autocomplete="username"><label>Password</label><input id="password" type="password" autocomplete="current-password"><p><button id="signIn" class="gold" onclick="signIn()">Sign In</button></p><div id="loginMessage" class="status hidden"></div></section>
+<section id="portal" class="hidden">
+<div class="card"><span class="right"><button onclick="logout()">Sign Out</button></span><h2 id="customerName">Customer Dashboard</h2><div class="muted" id="customerEmail"></div><p class="muted">This portal shows only information released to your linked customer account. For corrections or assistance, contact the agency.</p></div>
+<div class="card"><h2>Bookings</h2><div id="bookings" class="grid"></div></div>
+<div class="card"><h2>Invoices & Payments</h2><div class="tablewrap"><table><thead><tr><th>Invoice</th><th>Service</th><th>Date</th><th>Total</th><th>Paid</th><th>Status</th></tr></thead><tbody id="invoices"></tbody></table></div></div>
+<div class="grid"><div class="card"><h2>Flight Updates</h2><div id="tickets"></div></div><div class="card"><h2>Visa Updates</h2><div id="visas"></div></div></div>
+<div id="portalMessage" class="muted"></div></section>
+</main>
+<script>
+const SUPABASE_URL='https://imnzvupmnjgfbqvmihdj.supabase.co';
+const SUPABASE_KEY='sb_publishable_S-rNGpfXghQ7TragkiMyrQ_5CZlK5Jx';
+const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const $=id=>document.getElementById(id),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function showMessage(id,msg){$(id).textContent=msg;$(id).classList.remove('hidden');}
+async function signIn(){const email=$('email').value.trim(),password=$('password').value;if(!email||!password)return showMessage('loginMessage','Enter your email and password.');$('signIn').disabled=true;const {error}=await db.auth.signInWithPassword({email,password});$('signIn').disabled=false;if(error)return showMessage('loginMessage',error.message);await loadPortal();}
+async function loadPortal(){const {data:{session}}=await db.auth.getSession();if(!session){$('login').classList.remove('hidden');$('portal').classList.add('hidden');return;}const {data,error}=await db.rpc('customer_portal_snapshot');if(error){await db.auth.signOut();$('portal').classList.add('hidden');$('login').classList.remove('hidden');return showMessage('loginMessage','Portal access is not enabled or could not be verified. Contact RAHI ELITE.');}
+const x=data||{},c=x.customer||{};$('login').classList.add('hidden');$('portal').classList.remove('hidden');$('customerName').textContent=c.name||'Customer Dashboard';$('customerEmail').textContent=c.email||'';
+$('bookings').innerHTML=(x.bookings||[]).map(b=>'<div class="item"><b>'+esc(b.service||'Booking')+'</b><p>'+esc(b.destination||'')+'</p><div class="muted">'+esc(b.travel_date||'Date pending')+(b.return_date?' — '+esc(b.return_date):'')+'</div><p><span class="pill">'+esc(b.status||'Pending')+'</span></p></div>').join('')||'<p class="muted">No bookings are currently available.</p>';
+$('invoices').innerHTML=(x.invoices||[]).map(i=>'<tr><td>'+esc(i.invoice_no)+'</td><td>'+esc(i.service_type||'Service')+'</td><td>'+esc(i.issue_date||'—')+'</td><td>'+esc(i.currency)+' '+Number(i.amount||0).toLocaleString()+'</td><td>'+esc(i.currency)+' '+Number(i.paid||0).toLocaleString()+'</td><td>'+esc(i.status||'—')+'</td></tr>').join('')||'<tr><td colspan="6">No invoices are available.</td></tr>';
+$('tickets').innerHTML=(x.tickets||[]).map(t=>'<div class="item"><b>'+esc(t.airline||'Flight')+'</b><p>'+esc(t.from_city||'')+' → '+esc(t.to_city||'')+'</p><div class="muted">'+esc(t.departure_date||'')+'</div><span class="pill">'+esc(t.status||'—')+'</span></div>').join('')||'<p class="muted">No flight updates available.</p>';
+$('visas').innerHTML=(x.visas||[]).map(v=>'<div class="item"><b>'+esc(v.country||'Visa')+'</b><p>'+esc(v.visa_type||'')+'</p><div class="muted">Application: '+esc(v.application_date||'—')+' · Expiry: '+esc(v.expiry_date||'—')+'</div><span class="pill">'+esc(v.status||'—')+'</span></div>').join('')||'<p class="muted">No visa updates available.</p>';
+}
+async function logout(){await db.auth.signOut();$('portal').classList.add('hidden');$('login').classList.remove('hidden');}
+db.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_IN'&&session)setTimeout(loadPortal,0);});
+loadPortal();
+</script></body></html>
