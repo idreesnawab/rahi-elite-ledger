@@ -50,7 +50,7 @@ The connected production Supabase project was inspected without changing it:
 
 - The existing Netlify production site remains `https://rahieliteledger.netlify.app`.
 - Existing Netlify branch deployments inspected belong to `v11-development`, not this release-candidate branch.
-- A branch-scoped preview workflow is included on the candidate and is designed to deploy with a branch alias only; it never uses a production publish flag. The candidate preview has not yet been confirmed as deployed.
+- A branch-scoped Netlify preview is deployed and ready: https://6b35552d3f427632003d63d7--rahieliteledger.netlify.app/ . Deployment `6b35552d3f427632003d63d7` belongs to branch `ultimate-release-candidate-2026-12-30`; it uses a branch alias and is not the production site.
 - Live browser QA was not started: the connected TinyFish browser-automation wallet returned insufficient funds (balance `-$0.16`). No browser session or live user journey was executed.
 - Because the preview and live browser checks are outstanding, the whole release is **not yet fully passed** even though automated CI passed.
 
