@@ -6,7 +6,7 @@ begin
  if (select count(*) from pg_policies where schemaname='public' and tablename='staff_tasks')<>4 then raise exception 'staff task policies incomplete'; end if;
  if not exists(select 1 from pg_policies where schemaname='public' and tablename='branch_memberships' and policyname='staff_tasks_manager_member_list') then raise exception 'task managers cannot read the active branch roster'; end if;
  if not exists(select 1 from pg_policies where schemaname='public' and tablename='profiles' and policyname='staff_tasks_team_profile_read') then raise exception 'task manager profile names are not visible'; end if;
- if (select count(*) from pg_policies where schemaname='public' and tablename='staff_task_activity')<>1 then raise exception 'staff task activity policy incomplete'; end if;
+ if (select count(*) from pg_policies where schemaname='public' and tablename='staff_task_activity')<>3 then raise exception 'staff task activity policy incomplete'; end if;
  if not exists(select 1 from pg_trigger where tgname='staff_tasks_activity' and not tgisinternal) then raise exception 'task activity trigger missing'; end if;
  if not exists(select 1 from pg_trigger where tgname='staff_tasks_validate' and not tgisinternal) then raise exception 'task validation trigger missing'; end if;
 end $$;
