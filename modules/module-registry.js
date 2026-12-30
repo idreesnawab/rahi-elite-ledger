@@ -41,6 +41,7 @@
     ['dashboard','Dashboard','overview','dashboard'],
     ['customers','Customers','sales','customers'],
     ['crm','CRM & Enquiries','sales','customers'],
+    ['quotesdocs','Quotes & Documents','sales','bookings'],
     ['transactions','Transactions','finance','transactions'],
     ['vouchers','Vouchers','finance','vouchers'],
     ['bookings','Bookings','operations','bookings'],
