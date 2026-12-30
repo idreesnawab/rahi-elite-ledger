@@ -1,0 +1,17 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const html=fs.readFileSync('index.html','utf8');
+const offline=fs.readFileSync('offline-db.js','utf8');
+const registry=fs.readFileSync('modules/module-registry.js','utf8');
+const migration=fs.readFileSync('supabase/migrations/20261230220000_crm_enquiries_followups.sql','utf8');
+const crm=html.slice(html.indexOf('/* CUSTOMER CRM'),html.indexOf('/* TRANSACTIONS */'));
+for(const token of ['id="crmTab"','id="crmLeadsBody"','id="crmFollowupsBody"','data-tab="crm"',"if(tab==='crm')loadCrmData()"])assert.ok(html.includes(token),'CRM UI missing: '+token);
+for(const token of ['function loadCrmData','function saveCrmLead','function saveCrmFollowup','function completeCrmFollowup','function setCrmStatus'])assert.ok(crm.includes(token),'CRM operation missing: '+token);
+assert.ok(crm.includes("v11ClientCan('customers','add')"));
+assert.ok(crm.includes("v11ClientCan('customers','edit')"));
+assert.ok(!crm.includes(".from('transactions')")&&!crm.includes('.rpc('),'CRM must not post to accounting');
+for(const token of ['crm_leads','crm_followups','DB_VERSION=4'])assert.ok(offline.includes(token),'Offline CRM storage missing: '+token);
+assert.ok(registry.includes("['crm','CRM & Enquiries','sales','customers']"));
+for(const token of ['enable row level security',"v11_has_permission(branch_id,'customers'",'crm_followups_branch_guard','created_by=(select auth.uid())'])assert.ok(migration.includes(token),'CRM security missing: '+token);
+console.log('RAHI CRM enquiry, follow-up, permissions, accounting separation and offline-store checks: PASS');
