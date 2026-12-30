@@ -29,7 +29,7 @@ jobs:
       - name: Check modular framework syntax and runtime contracts
         run: node --check modules/module-registry.js && node --check modules/shared-services.js && node --check modules/document-center.js && node --check modules/staff-tasks.js && node supabase/tests/module_framework_runtime.js && node supabase/tests/quotation_documents_static.js && node supabase/tests/staff_tasks_static.js && node supabase/tests/crm_runtime_static.js && node supabase/tests/booking_service_operations_static.js
       - name: Check offline data layer syntax and safeguards
-        run: npm install --no-save fake-indexeddb@6 && node --check offline-db.js && node supabase/tests/offline_db_static.js && node supabase/tests/offline_db_runtime.js && node supabase/tests/offline_sync_runtime.js
+        run: npm install --no-save fake-indexeddb@6 && node --check offline-db.js && node supabase/tests/offline_db_static.js && node supabase/tests/offline_db_runtime.js && node supabase/tests/offline_sync_runtime.js && node supabase/tests/offline_coverage_static.js
       - name: Verify role-aware backup restore safeguards
         run: node supabase/tests/backup_restore_static.js
       - name: Exercise full backup restore runtime flow with isolated Supabase client mocks
