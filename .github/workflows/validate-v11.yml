@@ -27,7 +27,7 @@ jobs:
           node -e "const fs=require('fs');const html=fs.readFileSync('index.html','utf8');const match=html.match(/<script>([\\s\\S]*?)<\\/script>\\s*<\\/body>/i);if(!match)throw new Error('Inline application script not found');fs.writeFileSync('/tmp/rahi-app.js',match[1]);"
           node --check /tmp/rahi-app.js
       - name: Check modular framework syntax and runtime contracts
-        run: node --check modules/module-registry.js && node --check modules/shared-services.js && node --check modules/document-center.js && node --check modules/staff-tasks.js && node supabase/tests/module_framework_runtime.js && node supabase/tests/quotation_documents_static.js && node supabase/tests/staff_tasks_static.js && node supabase/tests/crm_runtime_static.js && node supabase/tests/booking_service_operations_static.js
+        run: node --check modules/module-registry.js && node --check modules/shared-services.js && node --check modules/document-center.js && node --check modules/staff-tasks.js && node --check modules/customer-communications.js && node supabase/tests/customer_portal_static.js && node supabase/tests/module_framework_runtime.js && node supabase/tests/quotation_documents_static.js && node supabase/tests/staff_tasks_static.js && node supabase/tests/crm_runtime_static.js && node supabase/tests/booking_service_operations_static.js
       - name: Check offline data layer syntax and safeguards
         run: npm install --no-save fake-indexeddb@6 && node --check offline-db.js && node supabase/tests/offline_db_static.js && node supabase/tests/offline_db_runtime.js && node supabase/tests/offline_sync_runtime.js && node supabase/tests/offline_coverage_static.js
       - name: Verify role-aware backup restore safeguards
@@ -178,6 +178,9 @@ jobs:
 
       - name: Apply branch-scoped staff tasks and activity audit
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261230240000_staff_tasks_owner_dashboard.sql && psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/staff_tasks_owner_dashboard.sql
+
+      - name: Apply secure customer portal access and verify allowlisted projection
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261230250000_customer_portal_access.sql && psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/customer_portal_access.sql
 
       - name: Final public schema security gate
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/security_final_audit.sql
