@@ -1,6 +1,6 @@
 /* RAHI ELITE V11 — offline app-shell cache (Phase 1) */
 'use strict';
-const CACHE='rahi-elite-v11-shell-v10';
+const CACHE='rahi-elite-v11-shell-v11';
 const CORE=['./','./index.html','./offline-db.js','./rahi-elite-logo-new.jpg'];
 const EXTERNAL_CORE=['https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js','https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2'];
 self.addEventListener('install',event=>{event.waitUntil((async()=>{
@@ -17,7 +17,7 @@ self.addEventListener('fetch',event=>{
   return;
  }
  if(url.origin===self.location.origin||['cdn.jsdelivr.net'].includes(url.hostname)){
-  event.respondWith(caches.match(req).then(cached=>{
+  event.respondWith(caches.match(req,{ignoreSearch:url.origin===self.location.origin}).then(cached=>{
    const fresh=fetch(req).then(res=>{if(res&& (res.ok||res.type==='opaque'))caches.open(CACHE).then(c=>c.put(req,res.clone()));return res;}).catch(()=>cached);
    return cached||fresh;
   }));
