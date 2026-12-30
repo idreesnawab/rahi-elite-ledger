@@ -47,7 +47,7 @@ create table if not exists public.agency_documents (
  constraint agency_documents_dates check(expiry_date is null or issue_date is null or expiry_date>=issue_date)
 );
 create or replace function public.v11_validate_quote_document_links() returns trigger
-language plpgsql security invoker set search_path=public,pg_temp as $
+language plpgsql security invoker set search_path=public,pg_temp as $fn$
 declare v_customer uuid;
 begin
  if tg_table_name='travel_quotes' then
@@ -62,7 +62,7 @@ begin
   new.updated_at=now();
  end if;
  return new;
-end $;
+end $fn$;
 drop trigger if exists travel_quotes_updated_at_guard on public.travel_quotes;
 create trigger travel_quotes_updated_at_guard before insert or update on public.travel_quotes for each row execute function public.v11_validate_quote_document_links();
 drop trigger if exists agency_documents_branch_link_guard on public.agency_documents;
