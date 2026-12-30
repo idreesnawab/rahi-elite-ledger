@@ -38,6 +38,8 @@ jobs:
         run: node supabase/tests/reports_static.js
       - name: Verify multi-currency dashboard, rates, conversion and backup
         run: node supabase/tests/multi_currency_static.js && node supabase/tests/umrah_management_static.js && node supabase/tests/backup_restore_static.js
+      - name: Verify Phase I release safety gates
+        run: node supabase/tests/phase_i_release_gate_static.js
 
   migration:
     runs-on: ubuntu-latest
