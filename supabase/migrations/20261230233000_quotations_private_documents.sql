@@ -19,6 +19,7 @@ create table if not exists public.travel_quotes (
  created_at timestamptz not null default now(),
  updated_at timestamptz not null default now(),
  unique(branch_id,quote_number),
+ constraint travel_quotes_total_matches check(total=subtotal-discount),
  constraint travel_quotes_customer_branch_fk foreign key(customer_id,branch_id) references public.customers(id,branch_id) on delete restrict,
  constraint travel_quotes_booking_branch_fk foreign key(converted_booking_id,branch_id) references public.bookings(id,branch_id) on delete restrict,
  constraint travel_quotes_dates check(valid_until is null or valid_until>=quote_date)
@@ -45,6 +46,27 @@ create table if not exists public.agency_documents (
  constraint agency_documents_booking_branch_fk foreign key(booking_id,branch_id) references public.bookings(id,branch_id) on delete restrict,
  constraint agency_documents_dates check(expiry_date is null or issue_date is null or expiry_date>=issue_date)
 );
+create or replace function public.v11_validate_quote_document_links() returns trigger
+language plpgsql security invoker set search_path=public,pg_temp as $
+declare v_customer uuid;
+begin
+ if tg_table_name='travel_quotes' then
+  new.updated_at=now();
+ elsif tg_table_name='agency_documents' then
+  if new.booking_id is not null then
+   select b.customer_id into v_customer from public.bookings b where b.id=new.booking_id and b.branch_id=new.branch_id;
+   if not found then raise exception 'Document booking must belong to the same branch'; end if;
+   if new.customer_id is null then new.customer_id=v_customer;
+   elsif new.customer_id<>v_customer then raise exception 'Document customer must match its booking customer'; end if;
+  end if;
+  new.updated_at=now();
+ end if;
+ return new;
+end $;
+drop trigger if exists travel_quotes_updated_at_guard on public.travel_quotes;
+create trigger travel_quotes_updated_at_guard before insert or update on public.travel_quotes for each row execute function public.v11_validate_quote_document_links();
+drop trigger if exists agency_documents_branch_link_guard on public.agency_documents;
+create trigger agency_documents_branch_link_guard before insert or update on public.agency_documents for each row execute function public.v11_validate_quote_document_links();
 create index if not exists travel_quotes_branch_date_idx on public.travel_quotes(branch_id,quote_date desc);
 create index if not exists travel_quotes_customer_idx on public.travel_quotes(customer_id);
 create index if not exists agency_documents_branch_created_idx on public.agency_documents(branch_id,created_at desc);
