@@ -1,0 +1,27 @@
+name: Ultimate Phase 2 CI
+on:
+  push:
+    branches:
+      - ultimate-system-phase2-owner-business
+  pull_request:
+    branches:
+      - ultimate-system-phase2-owner-business
+    paths:
+      - 'ultimate/**'
+      - '.github/workflows/ultimate-phase2-ci.yml'
+jobs:
+  phase2:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ultimate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - run: npm run check
+      - run: node --check public/app.js
+      - run: node --check owner.mjs
+      - run: npm test

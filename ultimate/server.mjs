@@ -7,6 +7,7 @@ import argon2 from 'argon2';
 import { z } from 'zod';
 import crypto from 'node:crypto';
 import { db, audit } from './db.mjs';
+import ownerRouter from './owner.mjs';
 
 const app = express();
 const SQLiteStore = SQLiteStoreFactory(session);
@@ -118,7 +119,7 @@ app.post('/api/auth/change-password', requireAuth, async (req,res) => {
   const valid=await argon2.verify(user.password_hash,parsed.data.currentPassword).catch(()=>false);
   if(!valid) return res.status(401).json({error:'Current password is incorrect'});
   const hash=await argon2.hash(parsed.data.newPassword,{type:argon2.argon2id});
-  db.prepare("UPDATE users SET password_hash=?,updated_at=datetime('now') WHERE id=?").run(hash,req.user.id);
+  db.prepare("UPDATE users SET password_hash=?,must_change_password=0,updated_at=datetime('now') WHERE id=?").run(hash,req.user.id);
   audit({actorUserId:req.user.id,eventType:'auth.password_changed',targetType:'user',targetId:req.user.id,branchId:req.user.branch_id});
   res.json({ok:true});
 });
@@ -127,6 +128,7 @@ app.get('/api/audit', requireAuth, requirePermission('audit.read'), (req,res) =>
   const rows=db.prepare('SELECT id,actor_user_id,event_type,target_type,target_id,branch_id,details_json,created_at FROM audit_logs ORDER BY created_at DESC LIMIT 100').all();
   res.json({items:rows});
 });
+app.use('/api/owner', requireAuth, ownerRouter);
 app.use(express.static(new URL('./public', import.meta.url).pathname));
 app.use((err,_req,res,_next) => { console.error('Request failed:',err?.message || 'unknown'); res.status(500).json({error:'Internal server error'}); });
 app.listen(PORT,()=>console.log(`RAHI ELITE Ultimate Foundation listening on :${PORT}`));
