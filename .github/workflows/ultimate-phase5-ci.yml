@@ -1,16 +1,16 @@
-name: Ultimate Phase 8 Offline CI
+name: Ultimate Phase 9 Backup Recovery CI
 on:
   push:
     branches:
-      - ultimate-system-phase8-offline
+      - ultimate-system-phase9-backup-recovery
   pull_request:
     branches:
-      - ultimate-system-phase7-customer-portal
+      - ultimate-system-phase8-offline
     paths:
       - 'ultimate/**'
       - '.github/workflows/ultimate-phase5-ci.yml'
 jobs:
-  phase8:
+  phase9:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -27,6 +27,7 @@ jobs:
       - run: node --check umrah-hajj.mjs
       - run: node --check owner.mjs
       - run: node --check portal.mjs
+      - run: node --check backup.mjs
       - run: node --check public/portal.js
       - run: node --check public/offline.js
       - run: node --check public/sw.js

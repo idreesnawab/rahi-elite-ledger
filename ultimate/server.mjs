@@ -12,6 +12,7 @@ import travelRouter from './travel.mjs';
 import umrahHajjRouter from './umrah-hajj.mjs';
 import documentsRouter from './documents.mjs';
 import portalRouter from './portal.mjs';
+import backupRouter from './backup.mjs';
 
 const app = express();
 const SQLiteStore = SQLiteStoreFactory(session);
@@ -21,7 +22,7 @@ if (production && !process.env.SESSION_SECRET) throw new Error('SESSION_SECRET i
 if (production && !process.env.BOOTSTRAP_TOKEN) throw new Error('BOOTSTRAP_TOKEN is required until the first owner is created.');
 app.disable('x-powered-by');
 app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], imgSrc: ["'self'", 'data:'], objectSrc: ["'none'"], frameAncestors: ["'none'"] } } }));
-app.use(express.json({ limit: '32kb' }));
+app.use(express.json({ limit: '64mb' }));
 app.use(session({
   name: 'rahi.sid',
   secret: process.env.SESSION_SECRET || 'development-only-change-me',
@@ -168,6 +169,7 @@ app.use('/api/travel', requireAuth, travelRouter);
 app.use('/api/umrah-hajj', requireAuth, umrahHajjRouter);
 app.use('/api/documents', requireAuth, documentsRouter);
 app.use('/api/portal', portalRouter);
+app.use('/api/backup', requireAuth, backupRouter);
 app.use(express.static(new URL('./public', import.meta.url).pathname));
 app.use((err,_req,res,_next) => { console.error('Request failed:',err?.message || 'unknown'); res.status(500).json({error:'Internal server error'}); });
 app.listen(PORT,()=>console.log(`RAHI ELITE Ultimate Foundation listening on :${PORT}`));
