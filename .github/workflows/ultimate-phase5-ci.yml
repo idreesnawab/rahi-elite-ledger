@@ -1,8 +1,8 @@
-name: Ultimate Phase 5 CI
+name: Ultimate Phase 6 CI
 on:
   push:
     branches:
-      - ultimate-system-phase5-documents\n      - ultimate-system-phase6-staff-branches
+      - ultimate-system-phase6-staff-branches
   pull_request:
     branches:
       - ultimate-system-phase5-documents
@@ -10,7 +10,7 @@ on:
       - 'ultimate/**'
       - '.github/workflows/ultimate-phase5-ci.yml'
 jobs:
-  phase5:
+  phase6:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -25,6 +25,6 @@ jobs:
       - run: node --check documents.mjs
       - run: node --check travel.mjs
       - run: node --check umrah-hajj.mjs
-      - run: node --check owner.mjs\n      - run: node --check public/app.js
+      - run: node --check owner.mjs
       - run: node --check public/app.js
       - run: npm test
