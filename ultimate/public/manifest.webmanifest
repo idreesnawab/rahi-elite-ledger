@@ -9,7 +9,7 @@
   "icons": [
     {
       "src": "/rahi-elite-logo.png",
-      "sizes": "360x211",
+      "sizes": "240x140",
       "type": "image/png",
       "purpose": "any"
     }
