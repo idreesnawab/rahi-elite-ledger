@@ -147,3 +147,4 @@ CREATE TABLE IF NOT EXISTS business_documents (
 CREATE INDEX IF NOT EXISTS idx_business_docs_branch_date ON business_documents(branch_id,issue_date,document_type);
 CREATE INDEX IF NOT EXISTS idx_business_docs_customer ON business_documents(customer_name);
 INSERT OR IGNORE INTO schema_migrations(version) VALUES ('0005_document_center');
+\nCREATE INDEX IF NOT EXISTS idx_users_branch_active ON users(branch_id,is_active,deleted_at);\nINSERT OR IGNORE INTO schema_migrations(version) VALUES ('0006_staff_branch_access');\n
