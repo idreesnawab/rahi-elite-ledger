@@ -131,5 +131,73 @@ export default { async fetch(request, env) {
     return json({error:"Travel route not found"},404);
   }
 
+
+  // Business documents API — quotations, invoices and receipts.
+  const docTypes=["quotation","invoice","receipt"],docStatuses=["draft","sent","accepted","paid","partially_paid","void"];
+  const docMap=r=>({id:r.id,branchId:r.branch_id,documentType:r.document_type,documentNo:r.document_no,customerName:r.customer_name,customerPhone:r.customer_phone,customerEmail:r.customer_email,issueDate:r.issue_date,dueDate:r.due_date,currency:r.currency,items:JSON.parse(r.items_json),subtotal:r.subtotal,discount:r.discount,total:r.total,paidAmount:r.paid_amount,balance:Math.round((r.total-r.paid_amount)*100)/100,status:r.status,subject:r.subject,notes:r.notes,terms:r.terms,createdAt:r.created_at,updatedAt:r.updated_at});
+  if(url.pathname.startsWith("/api/documents")){
+    const u=await currentUser();if(!u)return json({error:"Authentication required"},401);
+    const tail=url.pathname.slice("/api/documents".length),read=await allowed(u,"bookings.read"),write=await allowed(u,"bookings.write");
+    if(request.method==="GET"&&tail==="/meta"){
+      if(!read)return json({error:"Permission denied"},403);
+      const rows=await env.DB.prepare("SELECT id,name FROM branches WHERE is_active=1 AND deleted_at IS NULL ORDER BY is_main DESC,name").all();
+      return json({types:docTypes,statuses:docStatuses,isOwner:u.role==="owner",canWrite:write,branches:u.role==="owner"?(rows.results||[]):[]});
+    }
+    if(request.method==="GET"&&tail===""){
+      if(!read)return json({error:"Permission denied"},403);
+      const type=url.searchParams.get("type"),status=url.searchParams.get("status"),q=(url.searchParams.get("q")||"").trim();
+      if((type&&!docTypes.includes(type))||(status&&!docStatuses.includes(status))||q.length>100)return json({error:"Invalid filters"},400);
+      let sql="SELECT * FROM business_documents WHERE deleted_at IS NULL",args=[];if(u.role!=="owner"){sql+=" AND branch_id=?";args.push(u.branch_id);}
+      if(type){sql+=" AND document_type=?";args.push(type);}if(status){sql+=" AND status=?";args.push(status);}
+      if(q){sql+=" AND (document_no LIKE ? OR customer_name LIKE ? OR customer_phone LIKE ?)";const term="%"+q+"%";args.push(term,term,term);}
+      sql+=" ORDER BY issue_date DESC,created_at DESC LIMIT 250";const rows=await env.DB.prepare(sql).bind(...args).all();return json({items:(rows.results||[]).map(docMap)});
+    }
+    const dm=tail.match(/^\/([0-9a-f-]{36})(\/convert)?$/i);
+    if(dm&&request.method==="GET"&&!dm[2]){
+      if(!read)return json({error:"Permission denied"},403);let sql="SELECT * FROM business_documents WHERE id=? AND deleted_at IS NULL",args=[dm[1]];if(u.role!=="owner"){sql+=" AND branch_id=?";args.push(u.branch_id);}
+      const row=await env.DB.prepare(sql).bind(...args).first();return row?json({item:docMap(row)}):json({error:"Document not found"},404);
+    }
+    if(request.method==="POST"&&tail===""){
+      if(!write)return json({error:"Permission denied"},403);if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);
+      let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      const str=(x,max,def="")=>x===undefined?def:typeof x==="string"?x.trim():null;
+      const v={documentType:b.documentType,documentNo:str(b.documentNo,60),customerName:str(b.customerName,120),customerPhone:str(b.customerPhone,40),customerEmail:str(b.customerEmail,254),issueDate:b.issueDate,dueDate:b.dueDate??null,currency:b.currency??"PKR",items:b.items,discount:b.discount??0,paidAmount:b.paidAmount??0,status:b.status??"draft",subject:str(b.subject,160),notes:str(b.notes,3000),terms:str(b.terms,3000)};
+      const validNo=typeof v.documentNo==="string"&&v.documentNo.length>=2&&v.documentNo.length<=60&&/^[A-Za-z0-9._/-]+$/.test(v.documentNo);
+      const validDate=x=>typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x);
+      const validItems=Array.isArray(v.items)&&v.items.length>=1&&v.items.length<=30&&v.items.every(x=>x&&typeof x.description==="string"&&x.description.trim().length>=1&&x.description.length<=240&&typeof x.quantity==="number"&&Number.isFinite(x.quantity)&&x.quantity>0&&x.quantity<=100000&&typeof x.unitPrice==="number"&&Number.isFinite(x.unitPrice)&&x.unitPrice>=0&&x.unitPrice<=1e10);
+      const subtotal=validItems?Math.round(v.items.reduce((s,x)=>s+x.quantity*x.unitPrice,0)*100)/100:0,total=Math.round((subtotal-(Number(v.discount)||0))*100)/100;
+      if(!docTypes.includes(v.documentType)||!validNo||typeof v.customerName!=="string"||v.customerName.length<2||v.customerName.length>120||v.customerPhone===null||v.customerPhone.length>40||v.customerEmail===null||v.customerEmail.length>254||(v.customerEmail&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.customerEmail))||!validDate(v.issueDate)||(v.dueDate!==null&&!validDate(v.dueDate))||(v.dueDate&&v.dueDate<v.issueDate)||!["PKR","SAR","USD"].includes(v.currency)||!validItems||typeof v.discount!=="number"||!Number.isFinite(v.discount)||v.discount<0||v.discount>subtotal||typeof v.paidAmount!=="number"||!Number.isFinite(v.paidAmount)||v.paidAmount<0||v.paidAmount>total||!docStatuses.includes(v.status)||v.subject===null||v.notes===null||v.terms===null)return json({error:"Invalid document details"},400);
+      const branch=u.role==="owner"?(typeof b.branchId==="string"?b.branchId:u.branch_id):u.branch_id;const active=await env.DB.prepare("SELECT id FROM branches WHERE id=? AND is_active=1 AND deleted_at IS NULL").bind(branch).first();if(!active)return json({error:"Select an active branch"},400);
+      const paid=v.documentType==="receipt"?total:Math.round(v.paidAmount*100)/100,status=v.documentType==="receipt"?"paid":paid===total&&total>0?"paid":paid>0?"partially_paid":v.status,id=randomId();
+      try{await env.DB.prepare("INSERT INTO business_documents(id,branch_id,document_type,document_no,customer_name,customer_phone,customer_email,issue_date,due_date,currency,items_json,subtotal,discount,total,paid_amount,status,subject,notes,terms,created_by,updated_by) VALUES("+Array(21).fill("?").join(",")+")").bind(id,branch,v.documentType,v.documentNo,v.customerName,v.customerPhone,v.customerEmail,v.issueDate,v.dueDate,v.currency,JSON.stringify(v.items),subtotal,v.discount,total,paid,status,v.subject,v.notes,v.terms,u.id,u.id).run();}
+      catch(e){return json({error:"Document number already exists or values are invalid"},409);}
+      await auditEvent(u,"document.created","business_document",id,branch,{documentType:v.documentType,documentNo:v.documentNo,total,currency:v.currency});return json({item:docMap(await env.DB.prepare("SELECT * FROM business_documents WHERE id=?").bind(id).first())},201);
+    }
+    if(dm&&dm[2]&&request.method==="POST"){
+      if(!write)return json({error:"Permission denied"},403);if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);
+      let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      if(typeof b.documentNo!=="string"||b.documentNo.trim().length<2||b.documentNo.trim().length>60||!/^[A-Za-z0-9._/-]+$/.test(b.documentNo.trim())||typeof b.issueDate!=="string"||! /^\d{4}-\d{2}-\d{2}$/.test(b.issueDate))return json({error:"Enter a valid invoice number and date"},400);
+      let sql="SELECT * FROM business_documents WHERE id=? AND document_type='quotation' AND deleted_at IS NULL",args=[dm[1]];if(u.role!=="owner"){sql+=" AND branch_id=?";args.push(u.branch_id);}const old=await env.DB.prepare(sql).bind(...args).first();if(!old)return json({error:"Quotation not found"},404);
+      const id=randomId();try{await env.DB.prepare("INSERT INTO business_documents(id,branch_id,document_type,document_no,customer_name,customer_phone,customer_email,issue_date,due_date,currency,items_json,subtotal,discount,total,paid_amount,status,subject,notes,terms,created_by,updated_by) VALUES("+Array(21).fill("?").join(",")+")").bind(id,old.branch_id,"invoice",b.documentNo.trim(),old.customer_name,old.customer_phone,old.customer_email,b.issueDate,old.due_date,old.currency,old.items_json,old.subtotal,old.discount,old.total,0,"draft",old.subject,old.notes,old.terms,u.id,u.id).run();}catch{return json({error:"Invoice number already exists or values are invalid"},409);}
+      await auditEvent(u,"document.quotation_converted","business_document",id,old.branch_id,{sourceQuotationId:old.id,documentNo:b.documentNo.trim()});return json({item:docMap(await env.DB.prepare("SELECT * FROM business_documents WHERE id=?").bind(id).first())},201);
+    }
+    if(dm&&request.method==="PATCH"){
+      if(!write)return json({error:"Permission denied"},403);if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);
+      let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      const keys=["status","paidAmount","notes","dueDate"];if(!b||typeof b!=="object"||Array.isArray(b)||!Object.keys(b).length||Object.keys(b).some(k=>!keys.includes(k))||(b.status!==undefined&&!docStatuses.includes(b.status))||(b.paidAmount!==undefined&&(typeof b.paidAmount!=="number"||!Number.isFinite(b.paidAmount)||b.paidAmount<0))||(b.notes!==undefined&&(typeof b.notes!=="string"||b.notes.length>3000))||(b.dueDate!==undefined&&b.dueDate!==null&&!/^\d{4}-\d{2}-\d{2}$/.test(b.dueDate)))return json({error:"Invalid document update"},400);
+      let sql="SELECT * FROM business_documents WHERE id=? AND deleted_at IS NULL",args=[dm[1]];if(u.role!=="owner"){sql+=" AND branch_id=?";args.push(u.branch_id);}const old=await env.DB.prepare(sql).bind(...args).first();if(!old)return json({error:"Document not found"},404);
+      const paid=b.paidAmount??old.paid_amount;if(old.document_type==="receipt"&&b.paidAmount!==undefined&&b.paidAmount!==old.total)return json({error:"A receipt records a fixed received amount; archive and reissue to correct it"},400);if(old.document_type==="receipt"&&b.status!==undefined&&b.status!=="paid")return json({error:"A receipt cannot be moved to an unpaid status"},400);if(paid>old.total)return json({error:"Paid amount cannot exceed document total"},400);if(b.dueDate&&b.dueDate<old.issue_date)return json({error:"Due date cannot be before issue date"},400);
+      const status=b.status??(old.document_type==="receipt"?"paid":b.paidAmount===undefined?old.status:paid===old.total&&paid>0?"paid":paid>0?"partially_paid":["paid","partially_paid"].includes(old.status)?"sent":old.status);
+      await env.DB.prepare("UPDATE business_documents SET status=?,paid_amount=?,notes=COALESCE(?,notes),due_date=COALESCE(?,due_date),updated_by=?,updated_at=datetime('now') WHERE id=?").bind(status,paid,b.notes??null,b.dueDate??null,u.id,old.id).run();
+      await auditEvent(u,"document.updated","business_document",old.id,old.branch_id,{fields:Object.keys(b)});return json({item:docMap(await env.DB.prepare("SELECT * FROM business_documents WHERE id=?").bind(old.id).first())});
+    }
+    if(dm&&!dm[2]&&request.method==="DELETE"){
+      if(!write)return json({error:"Permission denied"},403);if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);
+      let sql="SELECT * FROM business_documents WHERE id=? AND deleted_at IS NULL",args=[dm[1]];if(u.role!=="owner"){sql+=" AND branch_id=?";args.push(u.branch_id);}const old=await env.DB.prepare(sql).bind(...args).first();if(!old)return json({error:"Document not found"},404);
+      await env.DB.prepare("UPDATE business_documents SET deleted_at=datetime('now'),updated_by=?,updated_at=datetime('now') WHERE id=?").bind(u.id,old.id).run();await auditEvent(u,"document.archived","business_document",old.id,old.branch_id,{documentNo:old.document_no});return json({ok:true});
+    }
+    return json({error:"Document route not found"},404);
+  }
+
   return json({error:"Route not migrated yet"},404);
 } };
