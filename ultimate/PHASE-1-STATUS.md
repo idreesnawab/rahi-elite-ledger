@@ -8,7 +8,7 @@ Implemented in this branch:
 - First-owner bootstrap endpoint protected by a private environment token and one-time owner-exists guard.
 - Argon2id password hashing, server-side SQLite sessions, HTTP-only/SameSite cookies, production Secure cookies.
 - Rate-limited authentication endpoints, input validation, request body limits, Helmet headers, CSRF checks for authenticated state-changing API requests.
-- Login/logout, current-session and health endpoints.
+- Login/logout, current-session and health endpoints.\n- Owner-only role-permission update API with audit records.\n- Authenticated password change with current-password verification.\n- Bootstrap session regeneration to reduce session-fixation risk.
 - Responsive navy/gold sign-in and owner shell.
 - README and environment template.
 - Static foundation tests and GitHub Actions CI workflow.
