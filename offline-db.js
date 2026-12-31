@@ -6,7 +6,7 @@
 (function(){
  'use strict';
  const DB_NAME='rahi-elite-ledger-local', DB_VERSION=3;
- const TABLES=['profiles','branches','branch_memberships','branch_member_permissions','customers','transactions','bookings','suppliers','invoices','customer_payments','customer_refunds','vouchers','supplier_bills','supplier_payments','cashbook_transfers','currency_exchange_rates','tickets','visas','umrah_groups','umrah_cases','umrah_pilgrims','umrah_arrangements','branch_transfers','backup_history','supplier_ledger_summary','supplier_payment_statement'];
+ const TABLES=['profiles','branches','branch_memberships','branch_member_permissions','customers','transactions','bookings','suppliers','invoices','customer_payments','customer_refunds','vouchers','supplier_bills','supplier_payments','cashbook_transfers','currency_exchange_rates','tickets','visas','umrah_groups','umrah_cases','umrah_pilgrims','umrah_arrangements','branch_transfers','agency_parties','agency_party_ledger','backup_history','supplier_ledger_summary','supplier_payment_statement'];
  const STORES=[...TABLES,'outbox','sync_meta'];
  let dbPromise,encryptionKey=null;
  const clone=x=>x==null?x:JSON.parse(JSON.stringify(x));
