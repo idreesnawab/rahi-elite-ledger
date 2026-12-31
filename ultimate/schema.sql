@@ -150,3 +150,23 @@ INSERT OR IGNORE INTO schema_migrations(version) VALUES ('0005_document_center')
 
 CREATE INDEX IF NOT EXISTS idx_users_branch_active ON users(branch_id,is_active,deleted_at);
 INSERT OR IGNORE INTO schema_migrations(version) VALUES ('0006_staff_branch_access');
+
+CREATE TABLE IF NOT EXISTS portal_customers (
+ id TEXT PRIMARY KEY, full_name TEXT NOT NULL, email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+ phone TEXT NOT NULL, password_hash TEXT NOT NULL, is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1)),
+ must_change_password INTEGER NOT NULL DEFAULT 1 CHECK(must_change_password IN (0,1)),
+ last_login_at TEXT, created_by TEXT REFERENCES users(id), created_at TEXT NOT NULL DEFAULT(datetime('now')),
+ updated_at TEXT NOT NULL DEFAULT(datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_portal_customers_phone ON portal_customers(phone,is_active);
+CREATE TABLE IF NOT EXISTS portal_requests (
+ id TEXT PRIMARY KEY, portal_customer_id TEXT NOT NULL REFERENCES portal_customers(id),
+ request_type TEXT NOT NULL CHECK(request_type IN ('booking','support','complaint')),
+ service_type TEXT CHECK(service_type IS NULL OR service_type IN ('umrah','hajj','visa','ticket','hotel','transport','tour')),
+ message TEXT NOT NULL, preferred_date TEXT,
+ status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','in_progress','resolved','rejected')),
+ created_at TEXT NOT NULL DEFAULT(datetime('now')), updated_at TEXT NOT NULL DEFAULT(datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_portal_requests_status ON portal_requests(status,created_at);
+CREATE INDEX IF NOT EXISTS idx_portal_requests_customer ON portal_requests(portal_customer_id,created_at);
+INSERT OR IGNORE INTO schema_migrations(version) VALUES ('0007_customer_portal');
