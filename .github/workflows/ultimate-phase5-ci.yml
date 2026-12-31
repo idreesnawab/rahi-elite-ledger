@@ -1,16 +1,16 @@
-name: Ultimate Phase 7 CI
+name: Ultimate Phase 8 Offline CI
 on:
   push:
     branches:
-      - ultimate-system-phase7-customer-portal
+      - ultimate-system-phase8-offline
   pull_request:
     branches:
-      - ultimate-system-phase6-staff-branches
+      - ultimate-system-phase7-customer-portal
     paths:
       - 'ultimate/**'
       - '.github/workflows/ultimate-phase5-ci.yml'
 jobs:
-  phase7:
+  phase8:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -28,5 +28,7 @@ jobs:
       - run: node --check owner.mjs
       - run: node --check portal.mjs
       - run: node --check public/portal.js
+      - run: node --check public/offline.js
+      - run: node --check public/sw.js
       - run: node --check public/app.js
       - run: npm test

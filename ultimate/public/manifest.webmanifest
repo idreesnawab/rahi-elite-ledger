@@ -1,0 +1,17 @@
+{
+  "name": "RAHI ELITE Ultimate Travel Management",
+  "short_name": "RAHI ELITE",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#fffdf8",
+  "theme_color": "#10233f",
+  "icons": [
+    {
+      "src": "/offline-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
