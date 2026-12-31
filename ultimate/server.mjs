@@ -10,6 +10,7 @@ import { db, audit } from './db.mjs';
 import ownerRouter from './owner.mjs';
 import travelRouter from './travel.mjs';
 import umrahHajjRouter from './umrah-hajj.mjs';
+import documentsRouter from './documents.mjs';
 
 const app = express();
 const SQLiteStore = SQLiteStoreFactory(session);
@@ -133,6 +134,7 @@ app.get('/api/audit', requireAuth, requirePermission('audit.read'), (req,res) =>
 app.use('/api/owner', requireAuth, ownerRouter);
 app.use('/api/travel', requireAuth, travelRouter);
 app.use('/api/umrah-hajj', requireAuth, umrahHajjRouter);
+app.use('/api/documents', requireAuth, documentsRouter);
 app.use(express.static(new URL('./public', import.meta.url).pathname));
 app.use((err,_req,res,_next) => { console.error('Request failed:',err?.message || 'unknown'); res.status(500).json({error:'Internal server error'}); });
 app.listen(PORT,()=>console.log(`RAHI ELITE Ultimate Foundation listening on :${PORT}`));
