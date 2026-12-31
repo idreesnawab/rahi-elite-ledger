@@ -36,10 +36,11 @@ const requirePermission = permission => (req,res,next) => {
   if (req.user.role !== 'owner' && allowed !== 1) return res.status(403).json({error:'Permission denied'});
   next();
 };
+const safeEqual = (a,b) => { const x=Buffer.from(String(a)); const y=Buffer.from(String(b)); return x.length===y.length && crypto.timingSafeEqual(x,y); };
 const csrf = (req,res,next) => {
   if (['GET','HEAD','OPTIONS'].includes(req.method)) return next();
   const token = req.get('x-csrf-token');
-  if (!req.session.csrfToken || !token || !crypto.timingSafeEqual(Buffer.from(token), Buffer.from(req.session.csrfToken))) return res.status(403).json({error:'Invalid request token'});
+  if (!req.session.csrfToken || !token || !safeEqual(token, req.session.csrfToken)) return res.status(403).json({error:'Invalid request token'});
   next();
 };
 app.use('/api', (req,res,next) => {
@@ -54,7 +55,7 @@ app.post('/api/auth/bootstrap', loginLimiter, async (req,res) => {
   const schema = z.object({ token:z.string().min(24), fullName:z.string().trim().min(2).max(100), email:z.string().email().max(254), password:z.string().min(12).max(128) });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({error:'Invalid setup details'});
-  if (!process.env.BOOTSTRAP_TOKEN || !crypto.timingSafeEqual(Buffer.from(parsed.data.token), Buffer.from(process.env.BOOTSTRAP_TOKEN))) return res.status(403).json({error:'Setup authorization failed'});
+  if (!process.env.BOOTSTRAP_TOKEN || !safeEqual(parsed.data.token, process.env.BOOTSTRAP_TOKEN)) return res.status(403).json({error:'Setup authorization failed'});
   const id=crypto.randomUUID(), hash=await argon2.hash(parsed.data.password, {type:argon2.argon2id});
   try {
     const create = db.transaction(() => {
