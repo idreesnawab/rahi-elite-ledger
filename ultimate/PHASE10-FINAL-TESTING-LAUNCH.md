@@ -17,8 +17,8 @@ A successful test job proves only that the automated checks passed in GitHub's r
 
 | Gate | Required evidence | Current status |
 |---|---|---|
-| Automated integration suite | Phase 10 CI green; all tests pass | Pending CI result |
-| Dependency security | No unresolved critical/high npm advisories; review moderate/low findings | Pending audit report and remediation |
+| Automated integration suite | Phase 10 CI green; all tests pass | PASS — 47/47 |
+| Dependency security | No unresolved critical/high npm advisories; review moderate/low findings | PASS — 0 findings |
 | Authentication and permissions | Automated auth, role, CSRF, session and branch-isolation tests pass | Automated tests only |
 | Offline behavior | Encrypted cache/outbox, replay idempotency and conflict tests pass | Automated tests only; physical-device network-cut test pending |
 | Backup integrity | Encrypted export/inspect/restore tests pass | Automated tests only; independent real restore drill pending |
@@ -32,7 +32,7 @@ A successful test job proves only that the automated checks passed in GitHub's r
 - Removed the vulnerable third-party `connect-sqlite3` / `sqlite3` session adapter and replaced it with a first-party SQLite-backed Express session store using the existing database.
 - Added focused session-store tests for persistence, lookup, expiry, touch, destroy and clear.
 - Upgraded Zod to the patched v4 release and committed a reproducible npm lockfile.
-- The first post-remediation audit reported zero vulnerabilities across 119 installed packages. The current CI uses `npm ci` and blocks critical/high advisories; the final clean run remains the acceptance evidence.
+- The final Phase 10 CI run passed all 47 automated tests (47 passed, 0 failed), and the dependency audit reported zero vulnerabilities across the locked dependency tree. CI uses `npm ci` and blocks critical/high advisories.
 
 ## Security and operational boundaries
 - Do not use the existing production Supabase project `imnzvupmnjgfbqvmihdj` for this application.
