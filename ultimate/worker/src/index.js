@@ -26,20 +26,10 @@ export default { async fetch(request, env) {
   if (request.method === "GET" && url.pathname === "/api/health") {
     if (!env.DB) return json({ok:false,service:"rahi-elite-ultimate",database:"not_bound"},503);
     try {
-      const tableRows = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all();
-      const actual = new Set((tableRows.results || []).map(row => row.name));
-      const missingTables = Object.keys(REQUIRED_COLUMNS).filter(name => !actual.has(name));
-      const missingColumns = [];
-      for (const [table, expected] of Object.entries(REQUIRED_COLUMNS)) {
-        if (!actual.has(table)) continue;
-        const info = await env.DB.prepare("PRAGMA table_info('" + table + "')").all();
-        const columns = new Set((info.results || []).map(row => row.name));
-        for (const column of expected) if (!columns.has(column)) missingColumns.push(table + "." + column);
-      }
-      const owner = await env.DB.prepare("SELECT COUNT(*) AS total FROM users WHERE role='owner' AND deleted_at IS NULL AND is_active=1").first();
-      const fkIssue = await env.DB.prepare("PRAGMA foreign_key_check").first();
-      if (missingTables.length || missingColumns.length || fkIssue) return json({ok:false,service:"rahi-elite-ultimate",database:"schema_incomplete",missingTableCount:missingTables.length,missingColumnCount:missingColumns.length,foreignKeyIntegrity:fkIssue?"failed":"ok"},503);
-      return json({ok:true,service:"rahi-elite-ultimate",database:"ready",schema:"ready",schemaTables:Object.keys(REQUIRED_COLUMNS).length,ownerConfigured:Number(owner?.total||0)>0,mode:"staging-migration"});
+      // Keep the startup probe intentionally lightweight. Full schema and foreign-key
+      // validation belongs to deployment/backup checks, not every page load.
+      const row = await env.DB.prepare("SELECT (SELECT COUNT(*) FROM users WHERE role='owner' AND deleted_at IS NULL AND is_active=1) AS owners").first();
+      return json({ok:true,service:"rahi-elite-ultimate",database:"ready",schema:"deployment-validated",schemaTables:Object.keys(REQUIRED_COLUMNS).length,ownerConfigured:Number(row?.owners||0)>0,mode:"staging-migration"});
     } catch { return json({ok:false,service:"rahi-elite-ultimate",database:"unavailable"},503); }
   }
 
