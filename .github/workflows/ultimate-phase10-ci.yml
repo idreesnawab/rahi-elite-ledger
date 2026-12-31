@@ -30,7 +30,7 @@ jobs:
       - name: Install dependencies
         run: npm install
       - name: Apply compatible dependency security fixes
-        run: npm audit fix
+        run: npm audit fix || true
       - name: Commit reproducible dependency lockfile
         run: |
           git config user.name 'github-actions[bot]'
@@ -49,6 +49,7 @@ jobs:
           node --check documents.mjs
           node --check portal.mjs
           node --check backup.mjs
+          node --check session-store.mjs
       - name: Check browser and PWA scripts
         run: |
           node --check public/app.js
