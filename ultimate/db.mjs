@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dataDir = process.env.DATA_DIR || path.join(here, 'data');
@@ -18,7 +19,7 @@ export function audit({ actorUserId = null, eventType, targetType = null, target
   db.prepare(`INSERT INTO audit_logs
     (id, actor_user_id, event_type, target_type, target_id, branch_id, ip_hash, details_json)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-    .run(crypto.randomUUID(), actorUserId, eventType, targetType, targetId, branchId, ipHash, JSON.stringify(details));
+    .run(randomUUID(), actorUserId, eventType, targetType, targetId, branchId, ipHash, JSON.stringify(details));
 }
 
 export function seedDefaultPermissions() {
