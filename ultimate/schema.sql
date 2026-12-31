@@ -69,3 +69,30 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS idx_sessions_expire ON sessions(expired);
 
 INSERT OR IGNORE INTO schema_migrations(version) VALUES ('0001_foundation');
+
+CREATE TABLE IF NOT EXISTS travel_cases (
+  id TEXT PRIMARY KEY,
+  branch_id TEXT NOT NULL REFERENCES branches(id),
+  service_type TEXT NOT NULL CHECK (service_type IN ('umrah','hajj','visa','ticket','hotel','transport','tour')),
+  customer_name TEXT NOT NULL,
+  customer_phone TEXT NOT NULL DEFAULT '',
+  reference_no TEXT NOT NULL DEFAULT '',
+  provider_name TEXT NOT NULL DEFAULT '',
+  origin TEXT NOT NULL DEFAULT '',
+  destination TEXT NOT NULL DEFAULT '',
+  start_date TEXT,
+  end_date TEXT,
+  passenger_count INTEGER NOT NULL DEFAULT 1 CHECK (passenger_count BETWEEN 1 AND 500),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','processing','confirmed','completed','cancelled','on_hold')),
+  details TEXT NOT NULL DEFAULT '',
+  internal_notes TEXT NOT NULL DEFAULT '',
+  created_by TEXT REFERENCES users(id),
+  updated_by TEXT REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  deleted_at TEXT,
+  CHECK (start_date IS NULL OR end_date IS NULL OR end_date >= start_date)
+);
+CREATE INDEX IF NOT EXISTS idx_travel_branch_type_date ON travel_cases(branch_id,service_type,start_date);
+CREATE INDEX IF NOT EXISTS idx_travel_customer ON travel_cases(customer_name);
+INSERT OR IGNORE INTO schema_migrations(version) VALUES ('0003_travel_operations');
