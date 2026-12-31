@@ -69,7 +69,7 @@ export default { async fetch(request, env) {
     const u=await env.DB.prepare("SELECT * FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL").bind(s.data.userId).first();if(!u)return json({error:"Authentication required"},401);
     if(!await verify(b.currentPassword,u.password_hash))return json({error:"Current password is incorrect"},401);
     const pw=await hash(b.newPassword);await env.DB.prepare("UPDATE users SET password_hash=?,must_change_password=0,updated_at=datetime('now') WHERE id=?").bind(pw,u.id).run();
-    await auditEvent({id:u.id,branch_id:u.branch_id},"auth.password_changed","user",u.id,u.branch_id,{});
+    await env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,event_type,target_type,target_id,branch_id,details_json) VALUES(?,?,?,?,?,?,?)").bind(randomId(),u.id,"auth.password_changed","user",u.id,u.branch_id,"{}").run();
     return json({ok:true});
   }
 
