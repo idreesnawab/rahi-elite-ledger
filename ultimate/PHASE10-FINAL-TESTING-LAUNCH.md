@@ -28,6 +28,12 @@ A successful test job proves only that the automated checks passed in GitHub's r
 | External integrations | Official airline/visa/WhatsApp credentials and provider approval where required | Not configured; remote actions require internet |
 | Business launch | All above gates evidenced and owner-approved | BLOCKED until outstanding gates pass |
 
+## Phase 10 security remediation
+- Removed the vulnerable third-party `connect-sqlite3` / `sqlite3` session adapter and replaced it with a first-party SQLite-backed Express session store using the existing database.
+- Added focused session-store tests for persistence, lookup, expiry, touch, destroy and clear.
+- Upgraded Zod to the patched v4 release and committed a reproducible npm lockfile.
+- The first post-remediation audit reported zero vulnerabilities across 119 installed packages. The current CI uses `npm ci` and blocks critical/high advisories; the final clean run remains the acceptance evidence.
+
 ## Security and operational boundaries
 - Do not use the existing production Supabase project `imnzvupmnjgfbqvmihdj` for this application.
 - Do not merge this branch or any Ultimate PR into `main`; do not change the production GitHub Pages workflow.
