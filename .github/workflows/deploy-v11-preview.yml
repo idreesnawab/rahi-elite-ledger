@@ -7,6 +7,8 @@ on:
     paths:
       - "index.html"
       - "offline-db.js"
+      - "agency-profiles.js"
+      - "supabase/migrations/**"
       - "service-worker.js"
       - "rahi-elite-logo*"
       - "_headers"
@@ -41,7 +43,8 @@ jobs:
       - name: Prepare minimal static preview
         run: |
           mkdir -p dist
-          cp index.html offline-db.js service-worker.js dist/
+          cp index.html offline-db.js agency-profiles.js service-worker.js dist/
+          node --check agency-profiles.js
           cp rahi-elite-logo* dist/ 2>/dev/null || true
           cp _headers dist/
 

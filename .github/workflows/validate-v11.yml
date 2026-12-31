@@ -25,7 +25,7 @@ jobs:
           node -e "const fs=require('fs');const html=fs.readFileSync('index.html','utf8');const match=html.match(/<script>([\\s\\S]*?)<\\/script>\\s*<\\/body>/i);if(!match)throw new Error('Inline application script not found');fs.writeFileSync('/tmp/rahi-app.js',match[1]);"
           node --check /tmp/rahi-app.js
       - name: Check offline data layer syntax and safeguards
-        run: npm install --no-save fake-indexeddb@6 && node --check offline-db.js && node supabase/tests/offline_db_static.js && node supabase/tests/offline_db_runtime.js && node supabase/tests/offline_sync_runtime.js
+        run: npm install --no-save fake-indexeddb@6 && node --check offline-db.js && node --check agency-profiles.js && node supabase/tests/agency_profiles_static.cjs && node supabase/tests/offline_db_static.js && node supabase/tests/offline_db_runtime.js && node supabase/tests/offline_sync_runtime.js
       - name: Verify role-aware backup restore safeguards
         run: node supabase/tests/backup_restore_static.js
       - name: Exercise full backup restore runtime flow with isolated Supabase client mocks
