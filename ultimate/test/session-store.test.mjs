@@ -18,7 +18,7 @@ test('SQLite session store persists, reads, touches and destroys sessions', asyn
   const all = await invoke(store, 'all');
   assert.equal(all.length, 1);
   await invoke(store, 'touch', 'sid-1', { ...value, cookie: { maxAge: 120000 } });
-  assert.deepEqual(await invoke(store, 'get', 'sid-1'), value);
+  assert.deepEqual(await invoke(store, 'get', 'sid-1'), { ...value, cookie: { maxAge: 120000 } });
   await invoke(store, 'destroy', 'sid-1');
   assert.equal(await invoke(store, 'get', 'sid-1'), null);
   assert.equal(await invoke(store, 'length'), 0);
