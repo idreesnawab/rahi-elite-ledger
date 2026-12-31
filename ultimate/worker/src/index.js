@@ -81,6 +81,16 @@ export default { async fetch(request, env) {
   const currentUser=async()=>{const s=await getSession();if(!s?.data?.userId)return null;return await env.DB.prepare("SELECT id,full_name,email,role,branch_id FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL").bind(s.data.userId).first();};
   const allowed=async(u,p)=>u.role==="owner"||(await env.DB.prepare("SELECT allowed FROM role_permissions WHERE role=? AND permission=?").bind(u.role,p).first())?.allowed===1;
   const auditEvent=async(u,event,target,id,branch,details={})=>env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,event_type,target_type,target_id,branch_id,details_json) VALUES(?,?,?,?,?,?,?)").bind(randomId(),u.id,event,target,id,branch,JSON.stringify(details)).run();
+  const idemStart=async(actorId)=>{
+    const key=request.headers.get("Idempotency-Key");if(!key)return null;
+    if(!/^[A-Za-z0-9._:-]{8,128}$/.test(key))return {response:json({error:"Invalid idempotency key"},400)};
+    const raw=await request.clone().text(),digest=await crypto.subtle.digest("SHA-256",enc.encode(raw)),requestHash=[...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,"0")).join("");
+    const old=await env.DB.prepare("SELECT request_hash,status_code,response_json FROM idempotency_records WHERE actor_id=? AND idempotency_key=?").bind(actorId,key).first();
+    if(old){if(old.request_hash!==requestHash)return {response:json({error:"Idempotency key was already used for a different request"},409)};if(old.response_json)return {response:json(JSON.parse(old.response_json),Number(old.status_code)||200)};return {response:json({error:"Request with this idempotency key is still processing"},409)};}
+    return {key,requestHash};
+  };
+  const idemSave=async(actorId,idem,payload,status=200)=>{if(idem?.key)await env.DB.prepare("INSERT OR IGNORE INTO idempotency_records(actor_id,idempotency_key,request_hash,status_code,response_json) VALUES(?,?,?,?,?)").bind(actorId,idem.key,idem.requestHash,status,JSON.stringify(payload)).run();};
+
   if(url.pathname.startsWith("/api/travel")){
     const u=await currentUser(); if(!u)return json({error:"Authentication required"},401);
     const tail=url.pathname.slice("/api/travel".length);
@@ -101,6 +111,7 @@ export default { async fetch(request, env) {
       const rows=await env.DB.prepare(sql).bind(...args).all();return json({items:(rows.results||[]).map(travelMap)});
     }
     if(request.method==="POST"&&tail===""){
+      const idem=await idemStart(u.id);if(idem?.response)return idem.response;
       if(!await allowed(u,"bookings.write"))return json({error:"Permission denied"},403);
       if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);
       let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
@@ -113,7 +124,7 @@ export default { async fetch(request, env) {
       const id=randomId(),vals=travelCols.map(c=>v[({service_type:"serviceType",customer_name:"customerName",customer_phone:"customerPhone",reference_no:"referenceNo",provider_name:"providerName",start_date:"startDate",end_date:"endDate",passenger_count:"passengerCount",internal_notes:"internalNotes"}[c]||c)]);
       await env.DB.prepare("INSERT INTO travel_cases(id,branch_id,"+travelCols.join(",")+",created_by,updated_by) VALUES("+Array(travelCols.length+4).fill("?").join(",")+")").bind(id,branch,...vals,u.id,u.id).run();
       await auditEvent(u,"travel_case.created","travel_case",id,branch,{serviceType:v.serviceType,status:v.status});
-      const row=await env.DB.prepare("SELECT * FROM travel_cases WHERE id=?").bind(id).first();return json({item:travelMap(row)},201);
+      const row=await env.DB.prepare("SELECT * FROM travel_cases WHERE id=?").bind(id).first(),payload={item:travelMap(row)};await idemSave(u.id,idem,payload,201);return json(payload,201);
     }
     const match=tail.match(/^\/([0-9a-f-]{36})$/i);
     if(match&&request.method==="PATCH"){
@@ -169,6 +180,7 @@ export default { async fetch(request, env) {
       const row=await env.DB.prepare(sql).bind(...args).first();return row?json({item:docMap(row)}):json({error:"Document not found"},404);
     }
     if(request.method==="POST"&&tail===""){
+      const idem=await idemStart(u.id);if(idem?.response)return idem.response;
       if(!write)return json({error:"Permission denied"},403);if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);
       let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
       const str=(x,max,def="")=>x===undefined?def:typeof x==="string"?x.trim():null;
@@ -182,7 +194,7 @@ export default { async fetch(request, env) {
       const paid=v.documentType==="receipt"?total:Math.round(v.paidAmount*100)/100,status=v.documentType==="receipt"?"paid":paid===total&&total>0?"paid":paid>0?"partially_paid":v.status,id=randomId();
       try{await env.DB.prepare("INSERT INTO business_documents(id,branch_id,document_type,document_no,customer_name,customer_phone,customer_email,issue_date,due_date,currency,items_json,subtotal,discount,total,paid_amount,status,subject,notes,terms,created_by,updated_by) VALUES("+Array(21).fill("?").join(",")+")").bind(id,branch,v.documentType,v.documentNo,v.customerName,v.customerPhone,v.customerEmail,v.issueDate,v.dueDate,v.currency,JSON.stringify(v.items),subtotal,v.discount,total,paid,status,v.subject,v.notes,v.terms,u.id,u.id).run();}
       catch(e){return json({error:"Document number already exists or values are invalid"},409);}
-      await auditEvent(u,"document.created","business_document",id,branch,{documentType:v.documentType,documentNo:v.documentNo,total,currency:v.currency});return json({item:docMap(await env.DB.prepare("SELECT * FROM business_documents WHERE id=?").bind(id).first())},201);
+      await auditEvent(u,"document.created","business_document",id,branch,{documentType:v.documentType,documentNo:v.documentNo,total,currency:v.currency});const payload={item:docMap(await env.DB.prepare("SELECT * FROM business_documents WHERE id=?").bind(id).first())};await idemSave(u.id,idem,payload,201);return json(payload,201);
     }
     if(dm&&dm[2]&&request.method==="POST"){
       if(!write)return json({error:"Permission denied"},403);if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);
