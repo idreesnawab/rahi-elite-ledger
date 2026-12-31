@@ -183,3 +183,4 @@ CREATE TABLE IF NOT EXISTS idempotency_records (
 );
 CREATE INDEX IF NOT EXISTS idx_idempotency_created ON idempotency_records(created_at);
 INSERT OR IGNORE INTO schema_migrations(version) VALUES ('0008_offline_sync');
+\nINSERT OR IGNORE INTO schema_migrations(version) VALUES ('0009_backup_recovery');\n
