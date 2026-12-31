@@ -39,7 +39,23 @@ test('owner UI exposes dashboard, profile, branches, staff and activity views',(
 });
 
 
-test('phase 6 exposes role permissions and staff lifecycle controls',()=>{assert.ok(owner.includes(\"router.get('/permissions'\"));assert.ok(owner.includes(\"router.put('/permissions'\"));assert.ok(owner.includes(\"router.post('/staff/:id/reset-password'\"));assert.ok(owner.includes('staff.password_reset'));assert.ok(owner.includes('activeStaffCount'));assert.ok(ui.includes('data-staff-edit'));assert.ok(ui.includes('data-staff-reset'));assert.ok(ui.includes('/owner/permissions'));assert.ok(html.includes('view-permissions'))});
-test('temporary staff passwords must be changed before workspace access',()=>{assert.ok(ui.includes('passwordGate'));assert.ok(ui.includes('forcePasswordForm'));assert.ok(server.includes('must_change_password=0'))});
-
-test('server blocks all protected workspace APIs until temporary password is changed',()=>{assert.ok(server.includes('Change your temporary password before using the workspace'));assert.ok(server.includes("'/auth/change-password'"));});
+test('phase 6 exposes role permissions and staff lifecycle controls',()=>{
+  assert.ok(owner.includes("router.get('/permissions'"));
+  assert.ok(owner.includes("router.put('/permissions'"));
+  assert.ok(owner.includes("router.post('/staff/:id/reset-password'"));
+  assert.ok(owner.includes('staff.password_reset'));
+  assert.ok(owner.includes('activeStaffCount'));
+  assert.ok(ui.includes('data-staff-edit'));
+  assert.ok(ui.includes('data-staff-reset'));
+  assert.ok(ui.includes('/owner/permissions'));
+  assert.ok(html.includes('view-permissions'));
+});
+test('temporary staff passwords must be changed before workspace access',()=>{
+  assert.ok(ui.includes('passwordGate'));
+  assert.ok(ui.includes('forcePasswordForm'));
+  assert.ok(server.includes('must_change_password=0'));
+});
+test('server blocks all protected workspace APIs until temporary password is changed',()=>{
+  assert.ok(server.includes('Change your temporary password before using the workspace'));
+  assert.ok(server.includes("'/auth/change-password'"));
+});
