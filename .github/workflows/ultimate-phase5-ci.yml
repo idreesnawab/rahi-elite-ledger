@@ -25,6 +25,6 @@ jobs:
       - run: node --check documents.mjs
       - run: node --check travel.mjs
       - run: node --check umrah-hajj.mjs
-      - run: node --check owner.mjs
+      - run: node --check owner.mjs\n      - run: node --check portal.mjs\n      - run: node --check public/portal.js
       - run: node --check public/app.js
       - run: npm test
