@@ -1,12 +1,12 @@
 import express from 'express';
 import session from 'express-session';
-import SQLiteStoreFactory from 'connect-sqlite3';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import argon2 from 'argon2';
 import { z } from 'zod';
 import crypto from 'node:crypto';
 import { db, audit } from './db.mjs';
+import { createSQLiteSessionStore } from './session-store.mjs';
 import ownerRouter from './owner.mjs';
 import travelRouter from './travel.mjs';
 import umrahHajjRouter from './umrah-hajj.mjs';
@@ -15,7 +15,6 @@ import portalRouter from './portal.mjs';
 import backupRouter from './backup.mjs';
 
 const app = express();
-const SQLiteStore = SQLiteStoreFactory(session);
 const PORT = Number(process.env.PORT || 3000);
 const production = process.env.NODE_ENV === 'production';
 if (production && !process.env.SESSION_SECRET) throw new Error('SESSION_SECRET is required in production.');
@@ -28,7 +27,7 @@ app.use(session({
   secret: process.env.SESSION_SECRET || 'development-only-change-me',
   resave: false,
   saveUninitialized: false,
-  store: new SQLiteStore({ db: 'sessions.sqlite', dir: process.env.DATA_DIR || './data', table: 'sessions' }),
+  store: createSQLiteSessionStore(session.Store, db),
   cookie: { httpOnly: true, sameSite: 'strict', secure: production, maxAge: 1000 * 60 * 60 * 8 }
 }));
 
