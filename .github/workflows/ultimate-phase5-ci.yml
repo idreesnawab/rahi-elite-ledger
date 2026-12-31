@@ -5,7 +5,7 @@ on:
       - ultimate-system-phase5-documents
   pull_request:
     branches:
-      - ultimate-system-phase5-documents
+      - ultimate-system-phase4-umrah-hajj
     paths:
       - 'ultimate/**'
       - '.github/workflows/ultimate-phase5-ci.yml'
