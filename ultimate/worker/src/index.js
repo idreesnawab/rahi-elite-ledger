@@ -284,5 +284,126 @@ export default { async fetch(request, env) {
     return json({error:"Umrah/Hajj route not found"},404);
   }
 
+
+  // Owner console API: profile, dashboard, branches, staff, permissions, portal admin and audit.
+  if(url.pathname.startsWith("/api/owner")){
+    const u=await currentUser();if(!u)return json({error:"Authentication required"},401);if(u.role!=="owner")return json({error:"Owner access required"},403);
+    const tail=url.pathname.slice("/api/owner".length);
+    const readSetting=async(key,fallback)=>{const r=await env.DB.prepare("SELECT value_json FROM app_settings WHERE key=?").bind(key).first();try{return r?JSON.parse(r.value_json):fallback}catch{return fallback}};
+    const writeSetting=async(key,value)=>env.DB.prepare("INSERT INTO app_settings(key,value_json,updated_by,updated_at) VALUES(?,?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_by=excluded.updated_by,updated_at=datetime('now')").bind(key,JSON.stringify(value),u.id).run();
+    const permissionKeys=["dashboard.read","customers.read","customers.write","bookings.read","bookings.write","finance.read","finance.write","reports.read","staff.read","staff.manage","branches.read","branches.manage","settings.manage","audit.read"];
+    const branchPublic=async b=>{const [a,t]=await Promise.all([env.DB.prepare("SELECT COUNT(*) n FROM users WHERE branch_id=? AND role!='owner' AND is_active=1 AND deleted_at IS NULL").bind(b.id).first(),env.DB.prepare("SELECT COUNT(*) n FROM users WHERE branch_id=? AND role!='owner' AND deleted_at IS NULL").bind(b.id).first()]);return {id:b.id,code:b.code,name:b.name,isMain:Boolean(b.is_main),isActive:Boolean(b.is_active),createdAt:b.created_at,staffCount:Number(t?.n||0),activeStaffCount:Number(a?.n||0)};};
+    if(request.method==="GET"&&tail==="/dashboard"){
+      const [staff,active,branches,owners,profile,activity]=await Promise.all([
+        env.DB.prepare("SELECT COUNT(*) n FROM users WHERE role!='owner' AND deleted_at IS NULL").first(),
+        env.DB.prepare("SELECT COUNT(*) n FROM users WHERE role!='owner' AND is_active=1 AND deleted_at IS NULL").first(),
+        env.DB.prepare("SELECT COUNT(*) n FROM branches WHERE is_active=1 AND deleted_at IS NULL").first(),
+        env.DB.prepare("SELECT COUNT(*) n FROM users WHERE role='owner' AND deleted_at IS NULL").first(),
+        readSetting("business.profile",null),
+        env.DB.prepare("SELECT a.id,a.event_type,a.target_type,a.target_id,a.created_at,u.full_name actor_name FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_user_id ORDER BY a.created_at DESC LIMIT 8").all()
+      ]);
+      return json({metrics:{staff:Number(staff?.n||0),activeStaff:Number(active?.n||0),branches:Number(branches?.n||0),ownerAccounts:Number(owners?.n||0)},profileConfigured:Boolean(profile),agencyName:profile?.agencyName||"RAHI ELITE",recentActivity:activity.results||[]});
+    }
+    const defaultProfile={agencyName:"RAHI ELITE TRAVEL AGENCY",legalName:"",email:"",phone:"",alternatePhone:"",address:"",city:"",country:"Pakistan",currency:"PKR",timezone:"Asia/Karachi"};
+    if(request.method==="GET"&&tail==="/profile")return json({profile:await readSetting("business.profile",defaultProfile)});
+    if(request.method==="PUT"&&tail==="/profile"){
+      if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      const keys=Object.keys(defaultProfile),v={...defaultProfile,...b};if(Object.keys(b).some(k=>!keys.includes(k))||typeof v.agencyName!=="string"||v.agencyName.trim().length<2||v.agencyName.length>120||typeof v.email!=="string"||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email)||v.email.length>254||!["PKR","SAR","USD"].includes(v.currency)||typeof v.timezone!=="string"||v.timezone.length>60||keys.some(k=>typeof v[k]!=="string"||v[k].length>(k==="address"?300:k==="legalName"?160:k==="city"||k==="country"?100: k==="phone"||k==="alternatePhone"?40:120)))return json({error:"Please check the agency profile fields"},400);
+      await writeSetting("business.profile",v);await auditEvent(u,"business.profile.updated","business_profile","business.profile",u.branch_id,{fields:keys});return json({ok:true,profile:v});
+    }
+    if(request.method==="GET"&&tail==="/branches"){
+      const rows=await env.DB.prepare("SELECT * FROM branches WHERE deleted_at IS NULL ORDER BY is_main DESC,name").all();const items=[];for(const b of rows.results||[])items.push(await branchPublic(b));return json({items});
+    }
+    if(request.method==="POST"&&tail==="/branches"){
+      if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      if(typeof b.code!=="string"||!/^[A-Za-z0-9_-]{2,20}$/.test(b.code.trim())||typeof b.name!=="string"||b.name.trim().length<2||b.name.trim().length>100)return json({error:"Enter a valid branch code and name"},400);
+      const id=randomId();try{await env.DB.prepare("INSERT INTO branches(id,code,name,is_main) VALUES(?,?,?,0)").bind(id,b.code.trim().toUpperCase(),b.name.trim()).run()}catch{return json({error:"Branch code already exists"},409);}
+      await auditEvent(u,"branch.created","branch",id,u.branch_id,{code:b.code.trim().toUpperCase(),name:b.name.trim()});return json({branch:await branchPublic(await env.DB.prepare("SELECT * FROM branches WHERE id=?").bind(id).first())},201);
+    }
+    const bm=tail.match(/^\/branches\/([0-9a-f-]{36})$/i);
+    if(bm&&request.method==="PATCH"){
+      if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      if(!b||Object.keys(b).length===0||Object.keys(b).some(k=>!["name","isActive"].includes(k))||(b.name!==undefined&&(typeof b.name!=="string"||b.name.trim().length<2||b.name.trim().length>100))||(b.isActive!==undefined&&typeof b.isActive!=="boolean"))return json({error:"Invalid branch update"},400);
+      const old=await env.DB.prepare("SELECT * FROM branches WHERE id=? AND deleted_at IS NULL").bind(bm[1]).first();if(!old)return json({error:"Branch not found"},404);
+      if(old.is_main&&b.isActive===false)return json({error:"The main branch cannot be deactivated"},400);
+      if(b.isActive===false){const n=await env.DB.prepare("SELECT COUNT(*) n FROM users WHERE branch_id=? AND is_active=1 AND deleted_at IS NULL").bind(old.id).first();if(Number(n?.n||0))return json({error:"Move or deactivate assigned staff before deactivating this branch"},409);}
+      await env.DB.prepare("UPDATE branches SET name=COALESCE(?,name),is_active=COALESCE(?,is_active),updated_at=datetime('now') WHERE id=?").bind(b.name?.trim()??null,b.isActive===undefined?null:(b.isActive?1:0),old.id).run();
+      await auditEvent(u,"branch.updated","branch",old.id,u.branch_id,b);return json({branch:await branchPublic(await env.DB.prepare("SELECT * FROM branches WHERE id=?").bind(old.id).first())});
+    }
+    if(request.method==="GET"&&tail==="/permissions"){
+      const roles=["manager","accountant","agent","staff"],rows=await env.DB.prepare("SELECT role,permission,allowed FROM role_permissions WHERE role IN ('manager','accountant','agent','staff')").all();
+      const matrix=Object.fromEntries(roles.map(role=>[role,Object.fromEntries(permissionKeys.map(k=>[k,false]))]));for(const r of rows.results||[])if(matrix[r.role]&&permissionKeys.includes(r.permission))matrix[r.role][r.permission]=Boolean(r.allowed);
+      return json({permissionKeys,roles,matrix});
+    }
+    if(request.method==="PUT"&&tail==="/permissions"){
+      if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      const roles=["manager","accountant","agent","staff"],entries=b?.permissions&&typeof b.permissions==="object"&&!Array.isArray(b.permissions)?Object.entries(b.permissions):[];
+      if(!roles.includes(b?.role)||entries.length!==permissionKeys.length||entries.some(([k,v])=>!permissionKeys.includes(k)||typeof v!=="boolean"))return json({error:"Submit the complete known permission set"},400);
+      await env.DB.batch(entries.map(([k,v])=>env.DB.prepare("INSERT INTO role_permissions(role,permission,allowed,updated_at) VALUES(?,?,?,datetime('now')) ON CONFLICT(role,permission) DO UPDATE SET allowed=excluded.allowed,updated_at=datetime('now')").bind(b.role,k,v?1:0)));
+      await auditEvent(u,"permissions.updated","role",b.role,u.branch_id,{enabled:entries.filter(([,v])=>v).map(([k])=>k)});return json({ok:true,role:b.role,updated:entries.length});
+    }
+    if(request.method==="GET"&&tail==="/staff"){
+      const rows=await env.DB.prepare("SELECT u.id,u.full_name,u.email,u.role,u.branch_id,u.is_active,u.last_login_at,u.created_at,b.name branch_name FROM users u LEFT JOIN branches b ON b.id=u.branch_id WHERE u.role!='owner' AND u.deleted_at IS NULL ORDER BY u.created_at DESC").all();
+      return json({items:(rows.results||[]).map(x=>({id:x.id,fullName:x.full_name,email:x.email,role:x.role,branchId:x.branch_id,branchName:x.branch_name,isActive:Boolean(x.is_active),lastLoginAt:x.last_login_at,createdAt:x.created_at}))});
+    }
+    if(request.method==="POST"&&tail==="/staff"){
+      if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      if(typeof b.fullName!=="string"||b.fullName.trim().length<2||b.fullName.length>100||typeof b.email!=="string"||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email)||b.email.length>254||!["manager","accountant","agent","staff"].includes(b.role)||typeof b.branchId!=="string"||typeof b.password!=="string"||b.password.length<12||b.password.length>128)return json({error:"Enter valid staff details. Password must be at least 12 characters."},400);
+      const branch=await env.DB.prepare("SELECT id FROM branches WHERE id=? AND is_active=1 AND deleted_at IS NULL").bind(b.branchId).first();if(!branch)return json({error:"Select an active branch"},400);
+      const id=randomId(),pw=await hash(b.password);try{await env.DB.prepare("INSERT INTO users(id,full_name,email,password_hash,role,branch_id,must_change_password) VALUES(?,?,?,?,?,?,1)").bind(id,b.fullName.trim(),b.email.trim().toLowerCase(),pw,b.role,b.branchId).run()}catch{return json({error:"An account with this email already exists"},409);}
+      await auditEvent(u,"staff.created","user",id,b.branchId,{role:b.role});return json({staff:{id,fullName:b.fullName.trim(),email:b.email.trim(),role:b.role,branchId:b.branchId,isActive:true,mustChangePassword:true}},201);
+    }
+    const sm=tail.match(/^\/staff\/([0-9a-f-]{36})(?:\/reset-password)?$/i);
+    if(sm&&request.method==="PATCH"&&!tail.endsWith("/reset-password")){
+      if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      if(!b||!Object.keys(b).length||Object.keys(b).some(k=>!["fullName","role","branchId","isActive"].includes(k))||(b.fullName!==undefined&&(typeof b.fullName!=="string"||b.fullName.trim().length<2||b.fullName.length>100))||(b.role!==undefined&&!["manager","accountant","agent","staff"].includes(b.role))||(b.branchId!==undefined&&typeof b.branchId!=="string")||(b.isActive!==undefined&&typeof b.isActive!=="boolean"))return json({error:"Invalid staff update"},400);
+      const old=await env.DB.prepare("SELECT * FROM users WHERE id=? AND role!='owner' AND deleted_at IS NULL").bind(sm[1]).first();if(!old)return json({error:"Staff account not found"},404);
+      if(b.branchId&&!await env.DB.prepare("SELECT id FROM branches WHERE id=? AND is_active=1 AND deleted_at IS NULL").bind(b.branchId).first())return json({error:"Select an active branch"},400);
+      await env.DB.prepare("UPDATE users SET full_name=COALESCE(?,full_name),role=COALESCE(?,role),branch_id=COALESCE(?,branch_id),is_active=COALESCE(?,is_active),updated_at=datetime('now') WHERE id=?").bind(b.fullName?.trim()??null,b.role??null,b.branchId??null,b.isActive===undefined?null:(b.isActive?1:0),old.id).run();
+      await auditEvent(u,"staff.updated","user",old.id,b.branchId||old.branch_id,b);return json({ok:true});
+    }
+    if(sm&&request.method==="POST"&&tail.endsWith("/reset-password")){
+      if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      if(typeof b.password!=="string"||b.password.length<12||b.password.length>128)return json({error:"Temporary password must be at least 12 characters"},400);
+      const old=await env.DB.prepare("SELECT id,branch_id FROM users WHERE id=? AND role!='owner' AND deleted_at IS NULL").bind(sm[1]).first();if(!old)return json({error:"Staff account not found"},404);
+      await env.DB.prepare("UPDATE users SET password_hash=?,must_change_password=1,updated_at=datetime('now') WHERE id=?").bind(await hash(b.password),old.id).run();await auditEvent(u,"staff.password_reset","user",old.id,old.branch_id,{mustChangePassword:true});return json({ok:true,mustChangePassword:true});
+    }
+    if(request.method==="GET"&&tail==="/portal-customers"){
+      const rows=await env.DB.prepare("SELECT id,full_name,email,phone,is_active,last_login_at,created_at FROM portal_customers ORDER BY created_at DESC").all();return json({items:(rows.results||[]).map(x=>({id:x.id,fullName:x.full_name,email:x.email,phone:x.phone,isActive:Boolean(x.is_active),lastLoginAt:x.last_login_at,createdAt:x.created_at}))});
+    }
+    if(request.method==="POST"&&tail==="/portal-customers"){
+      if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      if(typeof b.fullName!=="string"||b.fullName.trim().length<2||b.fullName.length>100||typeof b.email!=="string"||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email)||b.email.length>254||typeof b.phone!=="string"||b.phone.trim().length<7||b.phone.length>40||typeof b.password!=="string"||b.password.length<12||b.password.length>128)return json({error:"Enter valid customer details; temporary password must be at least 12 characters"},400);
+      const id=randomId();try{await env.DB.prepare("INSERT INTO portal_customers(id,full_name,email,phone,password_hash,created_by) VALUES(?,?,?,?,?,?)").bind(id,b.fullName.trim(),b.email.trim().toLowerCase(),b.phone.trim(),await hash(b.password),u.id).run()}catch{return json({error:"A portal account already exists for this email"},409);}
+      await auditEvent(u,"portal.customer_created","portal_customer",id,u.branch_id,{});return json({customer:{id,fullName:b.fullName.trim(),email:b.email.trim(),phone:b.phone.trim(),mustChangePassword:true}},201);
+    }
+    const pm=tail.match(/^\/portal-customers\/([0-9a-f-]{36})(?:\/reset-password)?$/i);
+    if(pm&&request.method==="PATCH"&&!tail.endsWith("/reset-password")){
+      if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}if(typeof b.isActive!=="boolean")return json({error:"Invalid customer account update"},400);
+      const old=await env.DB.prepare("SELECT id FROM portal_customers WHERE id=?").bind(pm[1]).first();if(!old)return json({error:"Portal customer not found"},404);
+      await env.DB.prepare("UPDATE portal_customers SET is_active=?,updated_at=datetime('now') WHERE id=?").bind(b.isActive?1:0,old.id).run();await auditEvent(u,"portal.customer_status_changed","portal_customer",old.id,u.branch_id,{isActive:b.isActive});return json({ok:true});
+    }
+    if(pm&&request.method==="POST"&&tail.endsWith("/reset-password")){
+      if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}if(typeof b.password!=="string"||b.password.length<12||b.password.length>128)return json({error:"Temporary password must contain at least 12 characters"},400);
+      const old=await env.DB.prepare("SELECT id FROM portal_customers WHERE id=?").bind(pm[1]).first();if(!old)return json({error:"Portal customer not found"},404);
+      await env.DB.prepare("UPDATE portal_customers SET password_hash=?,must_change_password=1,updated_at=datetime('now') WHERE id=?").bind(await hash(b.password),old.id).run();await auditEvent(u,"portal.customer_password_reset","portal_customer",old.id,u.branch_id,{mustChangePassword:true});return json({ok:true,mustChangePassword:true});
+    }
+    if(request.method==="GET"&&tail==="/portal-requests"){
+      const rows=await env.DB.prepare("SELECT r.*,c.full_name,c.email,c.phone FROM portal_requests r JOIN portal_customers c ON c.id=r.portal_customer_id ORDER BY CASE r.status WHEN 'pending' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END,r.created_at DESC LIMIT 200").all();
+      return json({items:(rows.results||[]).map(x=>({id:x.id,customerName:x.full_name,email:x.email,phone:x.phone,requestType:x.request_type,serviceType:x.service_type,message:x.message,preferredDate:x.preferred_date,status:x.status,createdAt:x.created_at}))});
+    }
+    const prm=tail.match(/^\/portal-requests\/([0-9a-f-]{36})$/i);
+    if(prm&&request.method==="PATCH"){
+      if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}if(!["pending","in_progress","resolved","rejected"].includes(b.status))return json({error:"Invalid request status"},400);
+      const old=await env.DB.prepare("SELECT id FROM portal_requests WHERE id=?").bind(prm[1]).first();if(!old)return json({error:"Portal request not found"},404);
+      await env.DB.prepare("UPDATE portal_requests SET status=?,updated_at=datetime('now') WHERE id=?").bind(b.status,old.id).run();await auditEvent(u,"portal.request_status_changed","portal_request",old.id,u.branch_id,{status:b.status});return json({ok:true});
+    }
+    if(request.method==="GET"&&tail==="/audit"){
+      if(!await allowed(u,"audit.read"))return json({error:"Permission denied"},403);
+      const rows=await env.DB.prepare("SELECT a.id,a.event_type,a.target_type,a.target_id,a.created_at,u.full_name actor_name FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_user_id ORDER BY a.created_at DESC LIMIT 100").all();return json({items:rows.results||[]});
+    }
+    return json({error:"Owner route not found"},404);
+  }
+
   return json({error:"Route not migrated yet"},404);
 } };
