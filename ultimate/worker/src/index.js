@@ -405,5 +405,64 @@ export default { async fetch(request, env) {
     return json({error:"Owner route not found"},404);
   }
 
+
+  // Customer portal API with isolated portal sessions and phone/email scoped read access.
+  if(url.pathname.startsWith("/api/portal")){
+    const tail=url.pathname.slice("/api/portal".length);
+    const portalSession=await getSession(),portalId=portalSession?.data?.portalCustomerId;
+    const portalCustomer=portalId?await env.DB.prepare("SELECT * FROM portal_customers WHERE id=? AND is_active=1").bind(portalId).first():null;
+    const portalSafe=c=>({id:c.id,fullName:c.full_name,email:c.email,phone:c.phone,mustChangePassword:Boolean(c.must_change_password)});
+    const portalRequired=()=>portalCustomer?null:json({error:"Customer sign-in required"},401);
+    if(request.method==="POST"&&tail==="/login"){
+      let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      if(typeof b.email!=="string"||b.email.length>254||typeof b.password!=="string"||!b.password||b.password.length>128)return json({error:"Enter a valid email and password"},400);
+      if(!await rateAllowed("portal:"+b.email.trim()))return json({error:"Too many login attempts; try again in 15 minutes"},429);
+      const c=await env.DB.prepare("SELECT * FROM portal_customers WHERE email=? COLLATE NOCASE AND is_active=1").bind(b.email.trim()).first();
+      if(!c||!await verify(b.password,c.password_hash))return json({error:String(c?.password_hash||"").startsWith("$argon2")?"Legacy portal password requires a verified migration path":"Email or password is incorrect"},401);
+      const sid=randomId(),data={portalCustomerId:c.id,csrfToken:b64(crypto.getRandomValues(new Uint8Array(32)))},exp=await putSession(sid,data);
+      await env.DB.prepare("UPDATE portal_customers SET last_login_at=datetime('now') WHERE id=?").bind(c.id).run();await auditEvent({id:c.id,branch_id:null},"portal.login","portal_customer",c.id,null,{});
+      return json({customer:portalSafe(c),csrfToken:data.csrfToken},200,{"set-cookie":await hmac(env.SESSION_SECRET,sid).then(sig=>sidCookie(sid,sig,exp))});
+    }
+    if(request.method==="GET"&&tail==="/me"){
+      const unauth=portalRequired();if(unauth)return unauth;return json({customer:portalSafe(portalCustomer),csrfToken:portalSession.data.csrfToken});
+    }
+    if(request.method==="POST"&&tail==="/logout"){
+      const unauth=portalRequired();if(unauth)return unauth;if(!csrfValid(portalSession))return json({error:"Invalid request token"},403);
+      await env.DB.prepare("DELETE FROM sessions WHERE sid=?").bind(portalSession.sid).run();return json({ok:true},200,{"set-cookie":"rahi.sid=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0"});
+    }
+    if(request.method==="POST"&&tail==="/change-password"){
+      const unauth=portalRequired();if(unauth)return unauth;if(!csrfValid(portalSession))return json({error:"Invalid request token"},403);
+      let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      if(typeof b.currentPassword!=="string"||typeof b.newPassword!=="string"||b.newPassword.length<12||b.newPassword.length>128)return json({error:"New password must contain at least 12 characters"},400);
+      if(!await verify(b.currentPassword,portalCustomer.password_hash))return json({error:"Current password is incorrect"},401);
+      await env.DB.prepare("UPDATE portal_customers SET password_hash=?,must_change_password=0,updated_at=datetime('now') WHERE id=?").bind(await hash(b.newPassword),portalCustomer.id).run();
+      await auditEvent({id:portalCustomer.id,branch_id:null},"portal.password_changed","portal_customer",portalCustomer.id,null,{});return json({ok:true});
+    }
+    if(request.method==="GET"&&tail==="/dashboard"){
+      const unauth=portalRequired();if(unauth)return unauth;if(portalCustomer.must_change_password)return json({error:"Change your temporary password before using the portal"},403);
+      const cleanPhone=v=>String(v||"").replace(/[\s().-]/g,""),phone=cleanPhone(portalCustomer.phone);
+      const [travelRows,uhRows,docRows,reqRows]=await Promise.all([
+        env.DB.prepare("SELECT * FROM travel_cases WHERE deleted_at IS NULL AND replace(replace(replace(replace(customer_phone,' ',''),'-',''),'(',''),')','')=? ORDER BY updated_at DESC LIMIT 100").bind(phone).all(),
+        env.DB.prepare("SELECT service_type,reference_no,package_name,departure_date,return_date,visa_status,booking_status,travelers_count,makkah_hotel,madinah_hotel,airline,flight_details,transport_details,ziyarat_details,currency,updated_at FROM umrah_hajj_cases WHERE deleted_at IS NULL AND replace(replace(replace(replace(customer_phone,' ',''),'-',''),'(',''),')','')=? ORDER BY updated_at DESC LIMIT 100").bind(phone).all(),
+        env.DB.prepare("SELECT id,document_type,document_no,issue_date,due_date,currency,items_json,subtotal,discount,total,paid_amount,status FROM business_documents WHERE deleted_at IS NULL AND ((customer_email<>'' AND customer_email=? COLLATE NOCASE) OR (customer_phone<>'' AND replace(replace(replace(replace(customer_phone,' ',''),'-',''),'(',''),')','')=?)) ORDER BY issue_date DESC LIMIT 100").bind(portalCustomer.email,phone).all(),
+        env.DB.prepare("SELECT id,request_type,service_type,message,preferred_date,status,created_at FROM portal_requests WHERE portal_customer_id=? ORDER BY created_at DESC LIMIT 50").bind(portalCustomer.id).all()
+      ]);
+      const travel=(travelRows.results||[]).map(x=>({id:x.id,serviceType:x.service_type,referenceNo:x.reference_no,providerName:x.provider_name,origin:x.origin,destination:x.destination,startDate:x.start_date,endDate:x.end_date,passengerCount:x.passenger_count,status:x.status,details:x.details,updatedAt:x.updated_at}));
+      const umrah=uhRows.results||[],documents=(docRows.results||[]).map(d=>({id:d.id,documentType:d.document_type,documentNo:d.document_no,issueDate:d.issue_date,dueDate:d.due_date,currency:d.currency,items:JSON.parse(d.items_json),subtotal:d.subtotal,discount:d.discount,total:d.total,paidAmount:d.paid_amount,balance:Math.max(0,d.total-d.paid_amount),status:d.status}));
+      const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Karachi"}).format(new Date());
+      const reminders=documents.filter(d=>d.balance>0&&d.dueDate&&d.dueDate<=today).map(d=>({type:"payment_due",message:"Payment balance is due for "+d.documentNo,documentNo:d.documentNo,dueDate:d.dueDate,balance:d.balance,currency:d.currency}));
+      const upcoming=[...travel.filter(x=>x.startDate&&x.startDate>=today).map(x=>({type:"travel",message:x.serviceType.toUpperCase()+" service is scheduled",date:x.startDate,referenceNo:x.referenceNo})),...umrah.filter(x=>x.departure_date&&x.departure_date>=today).map(x=>({type:"pilgrimage",message:x.service_type.toUpperCase()+" departure is scheduled",date:x.departure_date,referenceNo:x.reference_no}))];
+      return json({customer:portalSafe(portalCustomer),travel,umrah,documents,reminders,upcoming,requests:(reqRows.results||[]).map(x=>({id:x.id,requestType:x.request_type,serviceType:x.service_type,message:x.message,preferredDate:x.preferred_date,status:x.status,createdAt:x.created_at}))});
+    }
+    if(request.method==="POST"&&tail==="/requests"){
+      const unauth=portalRequired();if(unauth)return unauth;if(portalCustomer.must_change_password)return json({error:"Change your temporary password before using the portal"},403);if(!csrfValid(portalSession))return json({error:"Invalid request token"},403);
+      let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      if(!["booking","support","complaint"].includes(b.requestType)||typeof b.message!=="string"||b.message.trim().length<8||b.message.length>3000||(b.serviceType!==undefined&&!["umrah","hajj","visa","ticket","hotel","transport","tour"].includes(b.serviceType))||(b.preferredDate!==undefined&&b.preferredDate!==null&&(typeof b.preferredDate!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(b.preferredDate)))||(b.requestType==="booking"&&!b.serviceType))return json({error:"Enter a request message of at least 8 characters and choose a service for booking requests"},400);
+      const id=randomId();await env.DB.prepare("INSERT INTO portal_requests(id,portal_customer_id,request_type,service_type,message,preferred_date) VALUES(?,?,?,?,?,?)").bind(id,portalCustomer.id,b.requestType,b.serviceType??null,b.message.trim(),b.preferredDate??null).run();
+      await auditEvent({id:portalCustomer.id,branch_id:null},"portal.request_submitted","portal_request",id,null,{requestType:b.requestType});return json({ok:true,id,status:"pending",message:"Your request has been sent to the agency."},201);
+    }
+    return json({error:"Portal route not found"},404);
+  }
+
   return json({error:"Route not migrated yet"},404);
 } };
