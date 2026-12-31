@@ -197,12 +197,13 @@ export default { async fetch(request, env) {
       await auditEvent(u,"document.created","business_document",id,branch,{documentType:v.documentType,documentNo:v.documentNo,total,currency:v.currency});const payload={item:docMap(await env.DB.prepare("SELECT * FROM business_documents WHERE id=?").bind(id).first())};await idemSave(u.id,idem,payload,201);return json(payload,201);
     }
     if(dm&&dm[2]&&request.method==="POST"){
+      const idem=await idemStart(u.id);if(idem?.response)return idem.response;
       if(!write)return json({error:"Permission denied"},403);if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);
       let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
       if(typeof b.documentNo!=="string"||b.documentNo.trim().length<2||b.documentNo.trim().length>60||!/^[A-Za-z0-9._/-]+$/.test(b.documentNo.trim())||typeof b.issueDate!=="string"||! /^\d{4}-\d{2}-\d{2}$/.test(b.issueDate))return json({error:"Enter a valid invoice number and date"},400);
       let sql="SELECT * FROM business_documents WHERE id=? AND document_type='quotation' AND deleted_at IS NULL",args=[dm[1]];if(u.role!=="owner"){sql+=" AND branch_id=?";args.push(u.branch_id);}const old=await env.DB.prepare(sql).bind(...args).first();if(!old)return json({error:"Quotation not found"},404);
       const id=randomId();try{await env.DB.prepare("INSERT INTO business_documents(id,branch_id,document_type,document_no,customer_name,customer_phone,customer_email,issue_date,due_date,currency,items_json,subtotal,discount,total,paid_amount,status,subject,notes,terms,created_by,updated_by) VALUES("+Array(21).fill("?").join(",")+")").bind(id,old.branch_id,"invoice",b.documentNo.trim(),old.customer_name,old.customer_phone,old.customer_email,b.issueDate,old.due_date,old.currency,old.items_json,old.subtotal,old.discount,old.total,0,"draft",old.subject,old.notes,old.terms,u.id,u.id).run();}catch{return json({error:"Invoice number already exists or values are invalid"},409);}
-      await auditEvent(u,"document.quotation_converted","business_document",id,old.branch_id,{sourceQuotationId:old.id,documentNo:b.documentNo.trim()});return json({item:docMap(await env.DB.prepare("SELECT * FROM business_documents WHERE id=?").bind(id).first())},201);
+      await auditEvent(u,"document.quotation_converted","business_document",id,old.branch_id,{sourceQuotationId:old.id,documentNo:b.documentNo.trim()});const payload={item:docMap(await env.DB.prepare("SELECT * FROM business_documents WHERE id=?").bind(id).first())};await idemSave(u.id,idem,payload,201);return json(payload,201);
     }
     if(dm&&request.method==="PATCH"){
       if(!write)return json({error:"Permission denied"},403);if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);
@@ -253,6 +254,7 @@ export default { async fetch(request, env) {
       sql+=" ORDER BY departure_date,created_at DESC LIMIT 200";const rows=await env.DB.prepare(sql).bind(...args).all();return json({items:(rows.results||[]).map(uhMap)});
     }
     if(request.method==="POST"&&tail===""){
+      const idem=await idemStart(u.id);if(idem?.response)return idem.response;
       if(!write)return json({error:"Permission denied"},403);if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);
       let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
       const str=(x,max,def="")=>x===undefined?def:typeof x==="string"?x.trim():null;
@@ -264,7 +266,7 @@ export default { async fetch(request, env) {
       const id=randomId(),vals=uhCols.map(c=>v[({service_type:"serviceType",booking_mode:"bookingMode",group_name:"groupName",customer_name:"customerName",customer_phone:"customerPhone",package_name:"packageName",reference_no:"referenceNo",departure_date:"departureDate",return_date:"returnDate",travelers_count:"travelersCount",visa_status:"visaStatus",booking_status:"bookingStatus",makkah_hotel:"makkahHotel",makkah_room:"makkahRoom",madinah_hotel:"madinahHotel",madinah_room:"madinahRoom",transport_details:"transportDetails",ziyarat_details:"ziyaratDetails",flight_details:"flightDetails",package_price:"packagePrice",estimated_cost:"estimatedCost"}[c]||c)]);
       await env.DB.prepare("INSERT INTO umrah_hajj_cases(id,branch_id,"+uhCols.join(",")+",created_by,updated_by) VALUES("+Array(uhCols.length+4).fill("?").join(",")+")").bind(id,branch,...vals,u.id,u.id).run();
       await auditEvent(u,"umrah_hajj.created","umrah_hajj_case",id,branch,{serviceType:v.serviceType,bookingMode:v.bookingMode,travelersCount:v.travelersCount});
-      return json({item:uhMap(await env.DB.prepare("SELECT * FROM umrah_hajj_cases WHERE id=?").bind(id).first())},201);
+      const payload={item:uhMap(await env.DB.prepare("SELECT * FROM umrah_hajj_cases WHERE id=?").bind(id).first())};await idemSave(u.id,idem,payload,201);return json(payload,201);
     }
     const cm=tail.match(/^\/([0-9a-f-]{36})(?:\/(travelers|documents))?$/i);
     if(cm){
@@ -273,21 +275,23 @@ export default { async fetch(request, env) {
       if(sub==="travelers"){
         if(request.method==="GET"){if(!read)return json({error:"Permission denied"},403);const rows=await env.DB.prepare("SELECT id,full_name,phone,passport_last4 FROM umrah_hajj_travelers WHERE case_id=? ORDER BY full_name").bind(id).all();return json({items:rows.results||[]});}
         if(request.method==="POST"){
+          const idem=await idemStart(u.id);if(idem?.response)return idem.response;
           if(!write)return json({error:"Permission denied"},403);if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);
           let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
           if(!Array.isArray(b.travelers)||b.travelers.length<1||b.travelers.length>500||b.travelers.length>caseRow.travelers_count||b.travelers.some(t=>!t||typeof t.fullName!=="string"||t.fullName.trim().length<2||t.fullName.length>120||typeof(t.phone??"")!=="string"||(t.phone??"").length>40||typeof(t.passportLast4!=="undefined"?t.passportLast4:"")!=="string"||!/^(\d{4})?$/.test(t.passportLast4??"")))return json({error:"Use names and optional last four passport digits only"},400);
           const stmts=[env.DB.prepare("DELETE FROM umrah_hajj_travelers WHERE case_id=?").bind(id),...b.travelers.map(t=>env.DB.prepare("INSERT INTO umrah_hajj_travelers(id,case_id,full_name,phone,passport_last4) VALUES(?,?,?,?,?)").bind(randomId(),id,t.fullName.trim(),(t.phone??"").trim(),t.passportLast4??""))];
-          await env.DB.batch(stmts);await auditEvent(u,"umrah_hajj.travelers_updated","umrah_hajj_case",id,caseRow.branch_id,{count:b.travelers.length});return json({ok:true,count:b.travelers.length});
+          await env.DB.batch(stmts);await auditEvent(u,"umrah_hajj.travelers_updated","umrah_hajj_case",id,caseRow.branch_id,{count:b.travelers.length});const payload={ok:true,count:b.travelers.length};await idemSave(u.id,idem,payload,200);return json(payload);
         }
       }
       if(sub==="documents"){
         if(request.method==="GET"){if(!read)return json({error:"Permission denied"},403);const rows=await env.DB.prepare("SELECT id,doc_type,document_no,amount,currency,notes,created_at FROM umrah_hajj_documents WHERE case_id=? ORDER BY created_at DESC").bind(id).all();return json({items:rows.results||[]});}
         if(request.method==="POST"){
+          const idem=await idemStart(u.id);if(idem?.response)return idem.response;
           if(!write)return json({error:"Permission denied"},403);if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);
           let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
           if(!b||!["invoice","receipt"].includes(b.docType)||typeof b.documentNo!=="string"||b.documentNo.trim().length<3||b.documentNo.trim().length>60||typeof b.amount!=="number"||!Number.isFinite(b.amount)||b.amount<0||b.amount>1e10||!["PKR","SAR","USD"].includes(b.currency)||typeof(b.notes??"")!=="string"||(b.notes??"").length>500)return json({error:"Invalid invoice or receipt"},400);
           const docId=randomId();try{await env.DB.prepare("INSERT INTO umrah_hajj_documents(id,case_id,doc_type,document_no,amount,currency,notes,issued_by) VALUES(?,?,?,?,?,?,?,?)").bind(docId,id,b.docType,b.documentNo.trim(),b.amount,b.currency,b.notes??"",u.id).run();}catch{return json({error:"Document number already exists"},409);}
-          await auditEvent(u,"umrah_hajj.document_issued","umrah_hajj_document",docId,caseRow.branch_id,{docType:b.docType,amount:b.amount,currency:b.currency});return json({document:{id:docId,caseId:id,docType:b.docType,documentNo:b.documentNo.trim(),amount:b.amount,currency:b.currency,notes:b.notes??""}},201);
+          await auditEvent(u,"umrah_hajj.document_issued","umrah_hajj_document",docId,caseRow.branch_id,{docType:b.docType,amount:b.amount,currency:b.currency});const payload={document:{id:docId,caseId:id,docType:b.docType,documentNo:b.documentNo.trim(),amount:b.amount,currency:b.currency,notes:b.notes??""}};await idemSave(u.id,idem,payload,201);return json(payload,201);
         }
       }
       if(!sub&&request.method==="PATCH"){
@@ -397,10 +401,11 @@ export default { async fetch(request, env) {
       const rows=await env.DB.prepare("SELECT * FROM branches WHERE deleted_at IS NULL ORDER BY is_main DESC,name").all();const items=[];for(const b of rows.results||[])items.push(await branchPublic(b));return json({items});
     }
     if(request.method==="POST"&&tail==="/branches"){
+      const idem=await idemStart(u.id);if(idem?.response)return idem.response;
       if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
       if(typeof b.code!=="string"||!/^[A-Za-z0-9_-]{2,20}$/.test(b.code.trim())||typeof b.name!=="string"||b.name.trim().length<2||b.name.trim().length>100)return json({error:"Enter a valid branch code and name"},400);
       const id=randomId();try{await env.DB.prepare("INSERT INTO branches(id,code,name,is_main) VALUES(?,?,?,0)").bind(id,b.code.trim().toUpperCase(),b.name.trim()).run()}catch{return json({error:"Branch code already exists"},409);}
-      await auditEvent(u,"branch.created","branch",id,u.branch_id,{code:b.code.trim().toUpperCase(),name:b.name.trim()});return json({branch:await branchPublic(await env.DB.prepare("SELECT * FROM branches WHERE id=?").bind(id).first())},201);
+      await auditEvent(u,"branch.created","branch",id,u.branch_id,{code:b.code.trim().toUpperCase(),name:b.name.trim()});const payload={branch:await branchPublic(await env.DB.prepare("SELECT * FROM branches WHERE id=?").bind(id).first())};await idemSave(u.id,idem,payload,201);return json(payload,201);
     }
     const bm=tail.match(/^\/branches\/([0-9a-f-]{36})$/i);
     if(bm&&request.method==="PATCH"){
@@ -429,11 +434,12 @@ export default { async fetch(request, env) {
       return json({items:(rows.results||[]).map(x=>({id:x.id,fullName:x.full_name,email:x.email,role:x.role,branchId:x.branch_id,branchName:x.branch_name,isActive:Boolean(x.is_active),lastLoginAt:x.last_login_at,createdAt:x.created_at}))});
     }
     if(request.method==="POST"&&tail==="/staff"){
+      const idem=await idemStart(u.id);if(idem?.response)return idem.response;
       if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
       if(typeof b.fullName!=="string"||b.fullName.trim().length<2||b.fullName.length>100||typeof b.email!=="string"||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email)||b.email.length>254||!["manager","accountant","agent","staff"].includes(b.role)||typeof b.branchId!=="string"||typeof b.password!=="string"||b.password.length<12||b.password.length>128)return json({error:"Enter valid staff details. Password must be at least 12 characters."},400);
       const branch=await env.DB.prepare("SELECT id FROM branches WHERE id=? AND is_active=1 AND deleted_at IS NULL").bind(b.branchId).first();if(!branch)return json({error:"Select an active branch"},400);
       const id=randomId(),pw=await hash(b.password);try{await env.DB.prepare("INSERT INTO users(id,full_name,email,password_hash,role,branch_id,must_change_password) VALUES(?,?,?,?,?,?,1)").bind(id,b.fullName.trim(),b.email.trim().toLowerCase(),pw,b.role,b.branchId).run()}catch{return json({error:"An account with this email already exists"},409);}
-      await auditEvent(u,"staff.created","user",id,b.branchId,{role:b.role});return json({staff:{id,fullName:b.fullName.trim(),email:b.email.trim(),role:b.role,branchId:b.branchId,isActive:true,mustChangePassword:true}},201);
+      await auditEvent(u,"staff.created","user",id,b.branchId,{role:b.role});const payload={staff:{id,fullName:b.fullName.trim(),email:b.email.trim(),role:b.role,branchId:b.branchId,isActive:true,mustChangePassword:true}};await idemSave(u.id,idem,payload,201);return json(payload,201);
     }
     const sm=tail.match(/^\/staff\/([0-9a-f-]{36})(?:\/reset-password)?$/i);
     if(sm&&request.method==="PATCH"&&!tail.endsWith("/reset-password")){
@@ -454,10 +460,11 @@ export default { async fetch(request, env) {
       const rows=await env.DB.prepare("SELECT id,full_name,email,phone,is_active,last_login_at,created_at FROM portal_customers ORDER BY created_at DESC").all();return json({items:(rows.results||[]).map(x=>({id:x.id,fullName:x.full_name,email:x.email,phone:x.phone,isActive:Boolean(x.is_active),lastLoginAt:x.last_login_at,createdAt:x.created_at}))});
     }
     if(request.method==="POST"&&tail==="/portal-customers"){
+      const idem=await idemStart(u.id);if(idem?.response)return idem.response;
       if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
       if(typeof b.fullName!=="string"||b.fullName.trim().length<2||b.fullName.length>100||typeof b.email!=="string"||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email)||b.email.length>254||typeof b.phone!=="string"||b.phone.trim().length<7||b.phone.length>40||typeof b.password!=="string"||b.password.length<12||b.password.length>128)return json({error:"Enter valid customer details; temporary password must be at least 12 characters"},400);
       const id=randomId();try{await env.DB.prepare("INSERT INTO portal_customers(id,full_name,email,phone,password_hash,created_by) VALUES(?,?,?,?,?,?)").bind(id,b.fullName.trim(),b.email.trim().toLowerCase(),b.phone.trim(),await hash(b.password),u.id).run()}catch{return json({error:"A portal account already exists for this email"},409);}
-      await auditEvent(u,"portal.customer_created","portal_customer",id,u.branch_id,{});return json({customer:{id,fullName:b.fullName.trim(),email:b.email.trim(),phone:b.phone.trim(),mustChangePassword:true}},201);
+      await auditEvent(u,"portal.customer_created","portal_customer",id,u.branch_id,{});const payload={customer:{id,fullName:b.fullName.trim(),email:b.email.trim(),phone:b.phone.trim(),mustChangePassword:true}};await idemSave(u.id,idem,payload,201);return json(payload,201);
     }
     const pm=tail.match(/^\/portal-customers\/([0-9a-f-]{36})(?:\/reset-password)?$/i);
     if(pm&&request.method==="PATCH"&&!tail.endsWith("/reset-password")){
@@ -540,11 +547,12 @@ export default { async fetch(request, env) {
       return json({customer:portalSafe(portalCustomer),travel,umrah,documents,reminders,upcoming,requests:(reqRows.results||[]).map(x=>({id:x.id,requestType:x.request_type,serviceType:x.service_type,message:x.message,preferredDate:x.preferred_date,status:x.status,createdAt:x.created_at}))});
     }
     if(request.method==="POST"&&tail==="/requests"){
+      const idem=await idemStart(portalCustomer.id);if(idem?.response)return idem.response;
       const unauth=portalRequired();if(unauth)return unauth;if(portalCustomer.must_change_password)return json({error:"Change your temporary password before using the portal"},403);if(!csrfValid(portalSession))return json({error:"Invalid request token"},403);
       let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
       if(!["booking","support","complaint"].includes(b.requestType)||typeof b.message!=="string"||b.message.trim().length<8||b.message.length>3000||(b.serviceType!==undefined&&!["umrah","hajj","visa","ticket","hotel","transport","tour"].includes(b.serviceType))||(b.preferredDate!==undefined&&b.preferredDate!==null&&(typeof b.preferredDate!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(b.preferredDate)))||(b.requestType==="booking"&&!b.serviceType))return json({error:"Enter a request message of at least 8 characters and choose a service for booking requests"},400);
       const id=randomId();await env.DB.prepare("INSERT INTO portal_requests(id,portal_customer_id,request_type,service_type,message,preferred_date) VALUES(?,?,?,?,?,?)").bind(id,portalCustomer.id,b.requestType,b.serviceType??null,b.message.trim(),b.preferredDate??null).run();
-      await portalAudit("portal.request_submitted","portal_request",id,{requestType:b.requestType});return json({ok:true,id,status:"pending",message:"Your request has been sent to the agency."},201);
+      await portalAudit("portal.request_submitted","portal_request",id,{requestType:b.requestType});const payload={ok:true,id,status:"pending",message:"Your request has been sent to the agency."};await idemSave(portalCustomer.id,idem,payload,201);return json(payload,201);
     }
     return json({error:"Portal route not found"},404);
   }
