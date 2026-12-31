@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - ultimate-system-phase4-umrah-hajj
+      - ultimate-system-phase5-documents
   pull_request:
     branches:
       - ultimate-system-phase4-umrah-hajj
