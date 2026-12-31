@@ -1,0 +1,9 @@
+name = "rahi-elite-ultimate-staging"
+main = "src/index.js"
+compatibility_date = "2026-12-31"
+compatibility_flags = ["nodejs_compat"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "rahi-elite-ultimate-staging"
+database_id = "1a959fe0-aec2-445d-bb8b-2cbfccb81cc3"
