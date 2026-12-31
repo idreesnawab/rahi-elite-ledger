@@ -128,3 +128,22 @@ CREATE TABLE IF NOT EXISTS umrah_hajj_documents (
 );
 CREATE INDEX IF NOT EXISTS idx_umrah_docs_case ON umrah_hajj_documents(case_id,created_at);
 INSERT OR IGNORE INTO schema_migrations(version) VALUES ('0004_umrah_hajj_management');
+
+CREATE TABLE IF NOT EXISTS business_documents (
+ id TEXT PRIMARY KEY, branch_id TEXT NOT NULL REFERENCES branches(id),
+ document_type TEXT NOT NULL CHECK(document_type IN ('quotation','invoice','receipt')),
+ document_no TEXT NOT NULL UNIQUE, customer_name TEXT NOT NULL, customer_phone TEXT NOT NULL DEFAULT '',
+ customer_email TEXT NOT NULL DEFAULT '', issue_date TEXT NOT NULL, due_date TEXT,
+ currency TEXT NOT NULL CHECK(currency IN ('PKR','SAR','USD')),
+ items_json TEXT NOT NULL, subtotal REAL NOT NULL CHECK(subtotal>=0),
+ discount REAL NOT NULL DEFAULT 0 CHECK(discount>=0), total REAL NOT NULL CHECK(total>=0),
+ paid_amount REAL NOT NULL DEFAULT 0 CHECK(paid_amount>=0 AND paid_amount<=total),
+ status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','sent','accepted','paid','partially_paid','void')),
+ subject TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', terms TEXT NOT NULL DEFAULT '',
+ created_by TEXT REFERENCES users(id), updated_by TEXT REFERENCES users(id),
+ created_at TEXT NOT NULL DEFAULT(datetime('now')), updated_at TEXT NOT NULL DEFAULT(datetime('now')), deleted_at TEXT,
+ CHECK(due_date IS NULL OR due_date>=issue_date), CHECK(discount<=subtotal), CHECK(total=subtotal-discount)
+);
+CREATE INDEX IF NOT EXISTS idx_business_docs_branch_date ON business_documents(branch_id,issue_date,document_type);
+CREATE INDEX IF NOT EXISTS idx_business_docs_customer ON business_documents(customer_name);
+INSERT OR IGNORE INTO schema_migrations(version) VALUES ('0005_document_center');
