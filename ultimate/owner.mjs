@@ -111,5 +111,46 @@ router.post('/staff/:id/reset-password',async(req,res)=>{
  audit({actorUserId:req.user.id,eventType:'staff.password_reset',targetType:'user',targetId:user.id,branchId:user.branch_id,details:{mustChangePassword:true}});
  res.json({ok:true,mustChangePassword:true});
 });
+
+router.get('/portal-customers',(req,res)=>{
+ const items=db.prepare('SELECT id,full_name,email,phone,is_active,last_login_at,created_at FROM portal_customers ORDER BY created_at DESC').all();
+ res.json({items:items.map(c=>({id:c.id,fullName:c.full_name,email:c.email,phone:c.phone,isActive:Boolean(c.is_active),lastLoginAt:c.last_login_at,createdAt:c.created_at}))});
+});
+router.post('/portal-customers',async(req,res)=>{
+ const p=z.object({fullName:z.string().trim().min(2).max(100),email:z.string().trim().email().max(254),phone:z.string().trim().min(7).max(40),password:z.string().min(12).max(128)}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:'Enter valid customer details; temporary password must be at least 12 characters'});
+ const id=crypto.randomUUID(),hash=await argon2.hash(p.data.password,{type:argon2.argon2id});
+ try{db.prepare('INSERT INTO portal_customers(id,full_name,email,phone,password_hash,created_by) VALUES (?,?,?,?,?,?)').run(id,p.data.fullName,p.data.email,p.data.phone,hash,req.user.id)}
+ catch(e){if(String(e.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'A portal account already exists for this email'});throw e}
+ audit({actorUserId:req.user.id,eventType:'portal.customer_created',targetType:'portal_customer',targetId:id,branchId:req.user.branch_id,details:{}});
+ res.status(201).json({customer:{id,fullName:p.data.fullName,email:p.data.email,phone:p.data.phone,mustChangePassword:true}});
+});
+router.post('/portal-customers/:id/reset-password',async(req,res)=>{
+ const p=z.object({password:z.string().min(12).max(128)}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:'Temporary password must contain at least 12 characters'});
+ const c=db.prepare('SELECT id FROM portal_customers WHERE id=?').get(req.params.id);if(!c)return res.status(404).json({error:'Portal customer not found'});
+ const hash=await argon2.hash(p.data.password,{type:argon2.argon2id});
+ db.prepare("UPDATE portal_customers SET password_hash=?,must_change_password=1,updated_at=datetime('now') WHERE id=?").run(hash,c.id);
+ audit({actorUserId:req.user.id,eventType:'portal.customer_password_reset',targetType:'portal_customer',targetId:c.id,branchId:req.user.branch_id,details:{mustChangePassword:true}});
+ res.json({ok:true,mustChangePassword:true});
+});
+router.patch('/portal-customers/:id',(req,res)=>{
+ const p=z.object({isActive:z.boolean()}).safeParse(req.body);if(!p.success)return res.status(400).json({error:'Invalid customer account update'});
+ const c=db.prepare('SELECT id FROM portal_customers WHERE id=?').get(req.params.id);if(!c)return res.status(404).json({error:'Portal customer not found'});
+ db.prepare("UPDATE portal_customers SET is_active=?,updated_at=datetime('now') WHERE id=?").run(p.data.isActive?1:0,c.id);
+ audit({actorUserId:req.user.id,eventType:'portal.customer_status_changed',targetType:'portal_customer',targetId:c.id,branchId:req.user.branch_id,details:{isActive:p.data.isActive}});
+ res.json({ok:true});
+});
+router.get('/portal-requests',(req,res)=>{
+ const items=db.prepare("SELECT r.*,c.full_name,c.email,c.phone FROM portal_requests r JOIN portal_customers c ON c.id=r.portal_customer_id ORDER BY CASE r.status WHEN 'pending' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END,r.created_at DESC LIMIT 200").all();
+ res.json({items:items.map(r=>({id:r.id,customerName:r.full_name,email:r.email,phone:r.phone,requestType:r.request_type,serviceType:r.service_type,message:r.message,preferredDate:r.preferred_date,status:r.status,createdAt:r.created_at}))});
+});
+router.patch('/portal-requests/:id',(req,res)=>{
+ const p=z.object({status:z.enum(['pending','in_progress','resolved','rejected'])}).safeParse(req.body);if(!p.success)return res.status(400).json({error:'Invalid request status'});
+ const r=db.prepare('SELECT id FROM portal_requests WHERE id=?').get(req.params.id);if(!r)return res.status(404).json({error:'Portal request not found'});
+ db.prepare("UPDATE portal_requests SET status=?,updated_at=datetime('now') WHERE id=?").run(p.data.status,r.id);
+ audit({actorUserId:req.user.id,eventType:'portal.request_status_changed',targetType:'portal_request',targetId:r.id,branchId:req.user.branch_id,details:{status:p.data.status}});
+ res.json({ok:true});
+});
 router.get('/audit',(req,res)=>res.json({items:db.prepare("SELECT a.id,a.event_type,a.target_type,a.target_id,a.created_at,u.full_name actor_name FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_user_id ORDER BY a.created_at DESC,a.rowid DESC LIMIT 100").all()}));
 export default router;

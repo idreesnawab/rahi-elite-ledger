@@ -47,3 +47,14 @@ This is still a development branch. It has not been deployed or browser-tested a
 - Staff, branch, password-reset and permission changes are audit logged. Active-user checks are performed on every API request.
 
 Validation: `npm run check`, `node --check owner.mjs`, `node --check public/app.js`, and `npm test`. This remains a development branch and is not a live deployment.
+
+## Phase 7 — Customer Portal
+- Dedicated customer sign-in uses a separate portal customer identity, Argon2id password hashing, rate-limited login, secure session regeneration and CSRF-protected changes.
+- Owner creates, disables/enables and resets customer portal accounts; first sign-in requires the customer to set a private password of at least 12 characters.
+- Customer dashboard reads only records matched against the customer's registered email or phone: travel cases, Umrah/Hajj and visa workflow, invoices, receipts, outstanding balances, upcoming dates and payment-due reminders.
+- Portal responses intentionally omit internal staff notes, internal package cost/profit fields and passport data.
+- Customers can submit booking requests, contact/support messages and complaints. Owner can review and change request status in the administration workspace.
+- Customer portal page: `/portal.html`. Document records can be printed or saved as PDF from the portal.
+- For correct record matching, the owner must enter the same customer phone/email already used on their travel bookings and documents.
+
+Validation: CI checks all server and browser JavaScript syntax and runs the Node test suite. This remains a development branch; deployment, persistent-host verification and real browser/customer end-to-end checks are still required before business use.

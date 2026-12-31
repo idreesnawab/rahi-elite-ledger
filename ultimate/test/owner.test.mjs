@@ -59,3 +59,33 @@ test('server blocks all protected workspace APIs until temporary password is cha
   assert.ok(server.includes('Change your temporary password before using the workspace'));
   assert.ok(server.includes("'/auth/change-password'"));
 });
+
+test('phase 7 customer portal has separate customer accounts and request records',()=>{
+ const portal=fs.readFileSync(new URL('../portal.mjs',import.meta.url),'utf8');
+ const schema=fs.readFileSync(new URL('../schema.sql',import.meta.url),'utf8');
+ assert.ok(portal.includes("router.post('/login'"));
+ assert.ok(portal.includes("router.get('/dashboard'"));
+ assert.ok(portal.includes("router.post('/requests'"));
+ assert.ok(portal.includes('portalCustomerId'));
+ assert.ok(portal.includes('must_change_password'));
+ assert.ok(portal.includes('internal_notes')===false);
+ assert.ok(schema.includes('CREATE TABLE IF NOT EXISTS portal_customers'));
+ assert.ok(schema.includes('CREATE TABLE IF NOT EXISTS portal_requests'));
+});
+test('phase 7 customer portal is connected to owner-managed customer accounts and request review',()=>{
+ assert.ok(owner.includes("router.post('/portal-customers'"));
+ assert.ok(owner.includes("router.get('/portal-requests'"));
+ assert.ok(owner.includes("router.patch('/portal-requests/:id'"));
+ assert.ok(ui.includes("api('/owner/portal-customers'"));
+ assert.ok(ui.includes('data-portal-request'));
+ assert.ok(html.includes('view-portal'));
+});
+test('customer portal page supports booking requests, document printing and forced password changes',()=>{
+ const portalHtml=fs.readFileSync(new URL('../public/portal.html',import.meta.url),'utf8');
+ const portalJs=fs.readFileSync(new URL('../public/portal.js',import.meta.url),'utf8');
+ assert.ok(portalHtml.includes('portalBookingForm'));
+ assert.ok(portalHtml.includes('portalSupportForm'));
+ assert.ok(portalJs.includes('/change-password'));
+ assert.ok(portalJs.includes('Print / Save PDF'));
+ assert.ok(server.includes("app.use('/api/portal', portalRouter)"));
+});
