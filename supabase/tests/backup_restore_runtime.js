@@ -333,9 +333,9 @@ async function runOfflineBackupChecks(cacheComplete = true) {
   assert.equal(roundtrip.recordCount, 21);
   console.log('Restore → fresh backup → table-by-table comparison passed for '+roundtrip.recordCount+' fixture records across '+roundtrip.tableCount+' tables.');
   const complete = await runRestore();
-  const expectedUpserts = ['currency_exchange_rates','customers','suppliers','agency_parties','agency_party_ledger','bookings','umrah_groups','invoices',
+  const expectedUpserts = ['currency_exchange_rates','customers','suppliers','agency_parties','bookings','umrah_groups','invoices',
     'umrah_cases','umrah_pilgrims','umrah_arrangements','tickets','visas','cashbook_transfers',
-    'transactions','customer_payments','supplier_bills','supplier_payments'];
+    'transactions','customer_payments','supplier_bills','supplier_payments','agency_party_ledger'];
   assert.deepEqual(complete.calls.filter(x => x.kind === 'upsert').map(x => x.table), expectedUpserts);
   assert.deepEqual(complete.calls.filter(x => x.kind === 'rpc').map(x => x.name), [
     'restore_v11_branch_transfer_record','restore_v11_voucher_record','restore_customer_refund_record'
