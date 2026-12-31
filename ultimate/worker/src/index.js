@@ -3,6 +3,7 @@
  * Business routes remain closed until their security and data rules are ported.
  */
 const REQUIRED_COLUMNS = {
+  auth_attempts:["scope","subject_hash","window_started_at","attempts","locked_until","updated_at"],
   app_settings:["key","value_json","updated_by","updated_at"],
   audit_logs:["id","actor_user_id","event_type","target_type","target_id","branch_id","ip_hash","details_json","created_at"],
   branches:["id","code","name","is_main","is_active","created_at","updated_at","deleted_at"],
