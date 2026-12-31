@@ -1,27 +1,38 @@
-# RAHI ELITE Ultimate Travel Management System — Phase 2
+# RAHI ELITE Ultimate Travel Management System — Phase 3
 
-Phase 2 adds the Owner Control Center and agency administration to the separate Ultimate application. It remains isolated from the existing GitHub Pages Ledger and its Supabase production database.
+## Travel Operations
+Phase 3 adds one operational register for the agency's seven service lines:
+- Umrah
+- Hajj
+- Visa processing
+- Air tickets
+- Hotels
+- Transport
+- Tours
 
-## Owner workspace
-- Dashboard with branch/team counts and recent administrative activity.
-- Agency profile settings: official name, registered name, contact details, office address, country, default currency and timezone.
-- Branch directory: create, activate and deactivate branches. Main branch cannot be deactivated; a branch with active assigned staff cannot be deactivated.
-- Staff directory: create accounts for Manager, Accountant, Agent and Staff; assign a branch; activate/deactivate accounts.
-- Activity log for business profile, branch and staff administration.
-- Owner-only authorization on all Phase 2 management endpoints.
-- New staff passwords are Argon2id-hashed and must be changed after first sign-in.
+Each record supports customer name and contact, internal reference/PNR/file number, supplier/provider, origin and destination, start and end dates, passenger/guest count, workflow status, service details and private internal notes.
+
+## Workflow and access
+- Statuses: Pending, Processing, Confirmed, Completed, Cancelled and On hold.
+- Create, list, search/filter, update status and archive records.
+- Branch isolation: non-owner users can access only records for their assigned branch; owner can work across active branches.
+- API read/write authorization uses existing `bookings.read` and `bookings.write` role permissions.
+- Administrative actions are recorded in the audit log.
+- Archive is a soft-delete; records are not physically removed.
+- Inputs are validated server-side, including date ordering and passenger-count bounds.
+- No passport scans or full passport numbers are stored in this phase. Do not enter sensitive identity-document data in free-text notes.
 
 ## API
-- `GET /api/owner/dashboard`
-- `GET/PUT /api/owner/profile`
-- `GET/POST /api/owner/branches`, `PATCH /api/owner/branches/:id`
-- `GET/POST /api/owner/staff`, `PATCH /api/owner/staff/:id`
-- `GET /api/owner/audit`
+- `GET /api/travel/meta`
+- `GET /api/travel?type=&status=&q=&limit=`
+- `POST /api/travel`
+- `PATCH /api/travel/:id`
+- `DELETE /api/travel/:id` (soft archive)
 
-All writes require authentication and the session CSRF token. Owner routes reject non-owner roles. User passwords are never returned by the API.
+All endpoints require a valid session. Mutations require the session CSRF token.
 
 ## Validation
-Run `npm install`, `npm run check`, `node --check public/app.js`, `node --check owner.mjs`, and `npm test` from this folder. GitHub Actions runs these checks on the Phase 2 branch.
+From this directory: `npm install`, `npm run check`, `node --check travel.mjs`, `node --check public/app.js`, and `npm test`. GitHub Actions runs the Phase 3 checks.
 
-## Deployment status
-This is a development branch, not a live hosted production system. Do not enter real customer, passport, booking or financial data until a persistent secure hosting and database target is provisioned and a full browser/security test is completed. The existing production system is unchanged.
+## Deployment and operational boundary
+This is still a development branch. It has not been deployed or browser-tested against a persistent hosted production database. Do not enter live customer records or use it for live travel operations until the hosting, persistence, backup, access-control and end-to-end checks are completed. The existing production Ledger V11 and its Supabase project remain untouched.
