@@ -63,6 +63,12 @@ router.get('/snapshots',(_req,res)=>{
  try{fs.mkdirSync(backupDir,{recursive:true,mode:0o700});items=fs.readdirSync(backupDir).filter(n=>/^pre-restore-[a-zA-Z0-9T_-]+\.json$/.test(n)).map(name=>{const st=fs.statSync(path.join(backupDir,name));return {name,size:st.size,createdAt:st.mtime.toISOString()};}).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));}catch{}
  res.json({items});
 });
+router.get('/snapshots/:name',(req,res)=>{
+ const name=String(req.params.name||'');
+ if(!/^pre-restore-[a-zA-Z0-9T_-]+\.json$/.test(name))return res.status(400).json({error:'Invalid snapshot name.'});
+ try{const target=path.join(backupDir,name);const resolved=path.resolve(target);if(path.dirname(resolved)!==backupDir)return res.status(400).json({error:'Invalid snapshot path.'});const data=JSON.parse(fs.readFileSync(resolved,'utf8'));validate(data);res.json(data);}
+ catch{return res.status(404).json({error:'Safety snapshot not found or invalid.'});}
+});
 router.post('/inspect',(req,res)=>{
  try{const result=validate(req.body?.backup);res.json({valid:true,...result,warning:'Restore replaces the current application data. A protected pre-restore server snapshot will be created first.'});}
  catch(e){res.status(400).json({valid:false,error:e.message});}
