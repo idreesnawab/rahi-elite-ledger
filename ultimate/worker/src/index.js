@@ -481,6 +481,7 @@ export default { async fetch(request, env) {
   // Customer portal API with isolated portal sessions and phone/email scoped read access.
   if(url.pathname.startsWith("/api/portal")){
     const tail=url.pathname.slice("/api/portal".length);
+    const portalAudit=(event,target,id,details={})=>env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,event_type,target_type,target_id,branch_id,details_json) VALUES(?,NULL,?,?,?,NULL,?)").bind(randomId(),event,target,id,JSON.stringify(details)).run();
     const portalSession=await getSession(),portalId=portalSession?.data?.portalCustomerId;
     const portalCustomer=portalId?await env.DB.prepare("SELECT * FROM portal_customers WHERE id=? AND is_active=1").bind(portalId).first():null;
     const portalSafe=c=>({id:c.id,fullName:c.full_name,email:c.email,phone:c.phone,mustChangePassword:Boolean(c.must_change_password)});
@@ -492,7 +493,7 @@ export default { async fetch(request, env) {
       const c=await env.DB.prepare("SELECT * FROM portal_customers WHERE email=? COLLATE NOCASE AND is_active=1").bind(b.email.trim()).first();
       if(!c||!await verify(b.password,c.password_hash))return json({error:String(c?.password_hash||"").startsWith("$argon2")?"Legacy portal password requires a verified migration path":"Email or password is incorrect"},401);
       const sid=randomId(),data={portalCustomerId:c.id,csrfToken:b64(crypto.getRandomValues(new Uint8Array(32)))},exp=await putSession(sid,data);
-      await env.DB.prepare("UPDATE portal_customers SET last_login_at=datetime('now') WHERE id=?").bind(c.id).run();await auditEvent({id:c.id,branch_id:null},"portal.login","portal_customer",c.id,null,{});
+      await env.DB.prepare("UPDATE portal_customers SET last_login_at=datetime('now') WHERE id=?").bind(c.id).run();await portalAudit("portal.login","portal_customer",c.id,{});
       return json({customer:portalSafe(c),csrfToken:data.csrfToken},200,{"set-cookie":await hmac(env.SESSION_SECRET,sid).then(sig=>sidCookie(sid,sig,exp))});
     }
     if(request.method==="GET"&&tail==="/me"){
@@ -508,7 +509,7 @@ export default { async fetch(request, env) {
       if(typeof b.currentPassword!=="string"||typeof b.newPassword!=="string"||b.newPassword.length<12||b.newPassword.length>128)return json({error:"New password must contain at least 12 characters"},400);
       if(!await verify(b.currentPassword,portalCustomer.password_hash))return json({error:"Current password is incorrect"},401);
       await env.DB.prepare("UPDATE portal_customers SET password_hash=?,must_change_password=0,updated_at=datetime('now') WHERE id=?").bind(await hash(b.newPassword),portalCustomer.id).run();
-      await auditEvent({id:portalCustomer.id,branch_id:null},"portal.password_changed","portal_customer",portalCustomer.id,null,{});return json({ok:true});
+      await portalAudit("portal.password_changed","portal_customer",portalCustomer.id,{});return json({ok:true});
     }
     if(request.method==="GET"&&tail==="/dashboard"){
       const unauth=portalRequired();if(unauth)return unauth;if(portalCustomer.must_change_password)return json({error:"Change your temporary password before using the portal"},403);
@@ -531,7 +532,7 @@ export default { async fetch(request, env) {
       let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
       if(!["booking","support","complaint"].includes(b.requestType)||typeof b.message!=="string"||b.message.trim().length<8||b.message.length>3000||(b.serviceType!==undefined&&!["umrah","hajj","visa","ticket","hotel","transport","tour"].includes(b.serviceType))||(b.preferredDate!==undefined&&b.preferredDate!==null&&(typeof b.preferredDate!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(b.preferredDate)))||(b.requestType==="booking"&&!b.serviceType))return json({error:"Enter a request message of at least 8 characters and choose a service for booking requests"},400);
       const id=randomId();await env.DB.prepare("INSERT INTO portal_requests(id,portal_customer_id,request_type,service_type,message,preferred_date) VALUES(?,?,?,?,?,?)").bind(id,portalCustomer.id,b.requestType,b.serviceType??null,b.message.trim(),b.preferredDate??null).run();
-      await auditEvent({id:portalCustomer.id,branch_id:null},"portal.request_submitted","portal_request",id,null,{requestType:b.requestType});return json({ok:true,id,status:"pending",message:"Your request has been sent to the agency."},201);
+      await portalAudit("portal.request_submitted","portal_request",id,{requestType:b.requestType});return json({ok:true,id,status:"pending",message:"Your request has been sent to the agency."},201);
     }
     return json({error:"Portal route not found"},404);
   }
