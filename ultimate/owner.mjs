@@ -125,6 +125,15 @@ router.post('/portal-customers',async(req,res)=>{
  audit({actorUserId:req.user.id,eventType:'portal.customer_created',targetType:'portal_customer',targetId:id,branchId:req.user.branch_id,details:{}});
  res.status(201).json({customer:{id,fullName:p.data.fullName,email:p.data.email,phone:p.data.phone,mustChangePassword:true}});
 });
+router.post('/portal-customers/:id/reset-password',async(req,res)=>{
+ const p=z.object({password:z.string().min(12).max(128)}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:'Temporary password must contain at least 12 characters'});
+ const c=db.prepare('SELECT id FROM portal_customers WHERE id=?').get(req.params.id);if(!c)return res.status(404).json({error:'Portal customer not found'});
+ const hash=await argon2.hash(p.data.password,{type:argon2.argon2id});
+ db.prepare("UPDATE portal_customers SET password_hash=?,must_change_password=1,updated_at=datetime('now') WHERE id=?").run(hash,c.id);
+ audit({actorUserId:req.user.id,eventType:'portal.customer_password_reset',targetType:'portal_customer',targetId:c.id,branchId:req.user.branch_id,details:{mustChangePassword:true}});
+ res.json({ok:true,mustChangePassword:true});
+});
 router.patch('/portal-customers/:id',(req,res)=>{
  const p=z.object({isActive:z.boolean()}).safeParse(req.body);if(!p.success)return res.status(400).json({error:'Invalid customer account update'});
  const c=db.prepare('SELECT id FROM portal_customers WHERE id=?').get(req.params.id);if(!c)return res.status(404).json({error:'Portal customer not found'});
