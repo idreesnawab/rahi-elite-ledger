@@ -53,6 +53,30 @@ app.use('/api', (req,res,next) => {
   return csrf(req,res,next);
 });
 app.use('/api', (req,res,next) => {
+  if (!['POST','PUT','PATCH','DELETE'].includes(req.method)) return next();
+  const key = req.get('Idempotency-Key');
+  if (!key) return next();
+  if (!/^[0-9a-f-]{36}$/i.test(key)) return res.status(400).json({error:'Invalid idempotency key'});
+  const actor = req.session.userId || req.session.portalCustomerId;
+  if (!actor) return next();
+  const requestHash = crypto.createHash('sha256').update(req.method+'|'+req.originalUrl+'|'+JSON.stringify(req.body ?? null)).digest('hex');
+  const existing = db.prepare('SELECT * FROM idempotency_records WHERE actor_id=? AND idempotency_key=?').get(actor,key);
+  if (existing) {
+    if (existing.request_hash !== requestHash) return res.status(409).json({error:'Idempotency key was reused for a different request'});
+    if (existing.status_code == null || existing.response_json == null) return res.status(409).json({error:'This change is already being processed'});
+    return res.status(existing.status_code).type('application/json').send(existing.response_json);
+  }
+  db.prepare('INSERT INTO idempotency_records(actor_id,idempotency_key,request_hash) VALUES (?,?,?)').run(actor,key,requestHash);
+  const originalJson = res.json.bind(res);
+  res.json = body => {
+    const status = res.statusCode;
+    if (status >= 200 && status < 500) db.prepare('UPDATE idempotency_records SET status_code=?,response_json=? WHERE actor_id=? AND idempotency_key=?').run(status,JSON.stringify(body),actor,key);
+    else db.prepare('DELETE FROM idempotency_records WHERE actor_id=? AND idempotency_key=?').run(actor,key);
+    return originalJson(body);
+  };
+  return next();
+});
+app.use('/api', (req,res,next) => {
   if (!req.session.userId || ['/auth/change-password','/auth/logout','/auth/me'].includes(req.path)) return next();
   const user = db.prepare('SELECT must_change_password,is_active,deleted_at FROM users WHERE id=?').get(req.session.userId);
   if (!user || !user.is_active || user.deleted_at) return res.status(401).json({error:'Authentication required'});
