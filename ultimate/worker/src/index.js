@@ -344,7 +344,7 @@ export default { async fetch(request, env) {
     const cols=await getBackupColumns();
     for(const name of backupTables){for(const row of b.backup.data[name]){const keys=cols[name];statements.push(env.DB.prepare("INSERT INTO "+name+" ("+keys.join(",")+") VALUES ("+keys.map(()=>"?").join(",")+")").bind(...keys.map(k=>row[k])));}}
     statements.push(env.DB.prepare("DELETE FROM idempotency_records"));
-    statements.push(env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,event_type,target_type,target_id,branch_id,details_json) VALUES(?,?,?,?,?,?,?)").bind(randomId(),u.id,"backup.restored","backup",b.backup.createdAt,u.branch_id,JSON.stringify({safetySnapshot:safetyName})));
+    const restoredOwner=b.backup.data.users.find(x=>x.role==="owner"&&x.is_active===1&&!x.deleted_at);statements.push(env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,event_type,target_type,target_id,branch_id,details_json) VALUES(?,?,?,?,?,?,?)").bind(randomId(),restoredOwner.id,"backup.restored","backup",b.backup.createdAt,restoredOwner.branch_id,JSON.stringify({safetySnapshot:safetyName})));
     try{
       await env.DB.batch(statements);
       const fk=await env.DB.prepare("PRAGMA foreign_key_check").first();if(fk)throw new Error("Foreign-key validation failed after restore.");
