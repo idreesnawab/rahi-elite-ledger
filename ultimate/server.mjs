@@ -53,6 +53,13 @@ app.use('/api', (req,res,next) => {
   return csrf(req,res,next);
 });
 app.use('/api', (req,res,next) => {
+  if (!req.session.userId || ['/auth/change-password','/auth/logout','/auth/me'].includes(req.path)) return next();
+  const user = db.prepare('SELECT must_change_password,is_active,deleted_at FROM users WHERE id=?').get(req.session.userId);
+  if (!user || !user.is_active || user.deleted_at) return res.status(401).json({error:'Authentication required'});
+  if (user.must_change_password) return res.status(403).json({error:'Change your temporary password before using the workspace'});
+  next();
+});
+app.use('/api', (req,res,next) => {
   if (!['POST','PUT','PATCH','DELETE'].includes(req.method)) return next();
   const key = req.get('Idempotency-Key');
   if (!key) return next();
@@ -75,13 +82,6 @@ app.use('/api', (req,res,next) => {
     return originalJson(body);
   };
   return next();
-});
-app.use('/api', (req,res,next) => {
-  if (!req.session.userId || ['/auth/change-password','/auth/logout','/auth/me'].includes(req.path)) return next();
-  const user = db.prepare('SELECT must_change_password,is_active,deleted_at FROM users WHERE id=?').get(req.session.userId);
-  if (!user || !user.is_active || user.deleted_at) return res.status(401).json({error:'Authentication required'});
-  if (user.must_change_password) return res.status(403).json({error:'Change your temporary password before using the workspace'});
-  next();
 });
 app.get('/api/health', (_req,res) => res.json({ok:true, service:'rahi-elite-ultimate', database:'ready', ownerConfigured:ownerCount()>0}));
 app.get('/api/auth/csrf', (req,res) => { req.session.csrfToken ||= crypto.randomBytes(32).toString('hex'); res.json({csrfToken:req.session.csrfToken}); });
