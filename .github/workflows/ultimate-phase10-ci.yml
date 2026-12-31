@@ -38,6 +38,7 @@ jobs:
           git add package-lock.json package.json
           if ! git diff --cached --quiet; then
             git commit -m 'Lock patched Ultimate dependencies'
+            git pull --rebase origin "$GITHUB_REF_NAME"
             git push
           fi
       - name: Check server and modules
@@ -68,6 +69,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: phase10-npm-audit
-          path: ultimate/npm-audit.json
+          path: |
+            package-lock.json
+            npm-audit.json
           if-no-files-found: warn
           retention-days: 14
