@@ -29,6 +29,8 @@ jobs:
           node-version: 20
       - name: Install dependencies
         run: npm install
+      - name: Apply compatible dependency security fixes
+        run: npm audit fix
       - name: Commit reproducible dependency lockfile
         run: |
           git config user.name 'github-actions[bot]'
