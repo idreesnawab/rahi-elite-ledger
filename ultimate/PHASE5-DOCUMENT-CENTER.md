@@ -17,6 +17,7 @@ A shared document center for customer-facing quotations, invoices and receipts.
 ## API
 - GET /api/documents/meta
 - GET /api/documents?type=&status=&q=
+- GET /api/documents/:id
 - POST /api/documents
 - PATCH /api/documents/:id
 - POST /api/documents/:id/convert
