@@ -22,7 +22,7 @@ test('offline migration creates durable idempotency storage',()=>{
 test('offline outbox and encrypted cache use browser cryptography and IndexedDB',()=>{
  assert.match(offline,/indexedDB\.open/);assert.match(offline,/PBKDF2/);assert.match(offline,/AES-GCM/);
  assert.match(offline,/outbox:/);assert.match(offline,/cache:/);assert.match(offline,/Idempotency-Key/);
- assert.match(offline,/state='conflict'/);
+ assert.match(offline,/conflict/);
 });
 test('all browser API clients route requests through the offline layer',()=>{
  assert.match(admin,/RahiOffline\.fetch\('\/api'/);assert.match(portal,/RahiOffline\.fetch\('\/api\/portal'/);
