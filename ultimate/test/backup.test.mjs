@@ -20,17 +20,17 @@ test('Phase 9 migration is applied without changing production data',()=>{
 });
 test('backup inventory includes every business table across all branches',()=>{
  for(const name of tables)assert.match(backup,new RegExp("'"+name+"'"));
- assert.match(backup,/SELECT \\* FROM /);
+ assert.match(backup,/SELECT \* FROM /);
  assert.match(backup,/RAHI-ELITE-ULTIMATE-BACKUP/);
  assert.match(backup,/schemaVersion/);
  assert.doesNotMatch(backup,/DELETE FROM sessions/);
 });
 test('restore is owner-only, validates exact phrase and fingerprint, and is transactional',()=>{
- assert.match(backup,/router\\.use\\(isOwner\\)/);
+ assert.match(backup,/router\.use\(isOwner\)/);
  assert.match(backup,/RESTORE RAHI ELITE DATA/);
  assert.match(backup,/timingSafeEqual/);
- assert.match(backup,/saveSafetySnapshot\\(\\)/);
- assert.match(backup,/const apply=db\\.transaction/);
+ assert.match(backup,/saveSafetySnapshot\(\)/);
+ assert.match(backup,/const apply=db\.transaction/);
  assert.match(backup,/foreign_key_check/);
  assert.match(backup,/DELETE FROM idempotency_records/);
  assert.match(backup,/Restore rolled back/);
@@ -43,7 +43,7 @@ test('restore checks branch ownership and requires a valid active owner',()=>{
 test('safety snapshots use restricted file permissions and can be encrypted for download',()=>{
  assert.match(backup,/mode:0o700/);
  assert.match(backup,/mode:0o600/);
- assert.match(backup,/snapshots\\/\\:name/);
+ assert.match(backup,/snapshots\/:name/);
  assert.match(ui,/encryptBackup/);
  assert.match(ui,/data-snapshot-download/);
 });
@@ -58,6 +58,6 @@ test('browser backup uses authenticated online-only calls and strong client-side
  assert.match(html,/id="backupNav"/);
 });
 test('server mounts authenticated backup endpoints and accepts bounded JSON payloads',()=>{
- assert.match(server,/express\\.json\\(\\{ limit: '64mb' \\}\\)/);
- assert.match(server,/app\\.use\\('\\/api\\/backup', requireAuth, backupRouter\\)/);
+ assert.match(server,/express\.json\(\{ limit: '64mb' \}\)/);
+ assert.match(server,/app\.use\('\/api\/backup', requireAuth, backupRouter\)/);
 });
