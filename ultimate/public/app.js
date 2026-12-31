@@ -51,7 +51,7 @@ $('#travelForm').addEventListener('submit',async e=>{
  e.preventDefault();const f=new FormData(e.currentTarget);
  const body={serviceType:f.get('serviceType'),customerName:f.get('customerName'),customerPhone:f.get('customerPhone'),referenceNo:f.get('referenceNo'),providerName:f.get('providerName'),origin:f.get('origin'),destination:f.get('destination'),startDate:f.get('startDate')||null,endDate:f.get('endDate')||null,passengerCount:Number(f.get('passengerCount')),status:f.get('status'),details:f.get('details'),internalNotes:f.get('internalNotes')};
  if(travelMeta.isOwner)body.branchId=f.get('branchId');
- try{await api('/travel',body,'POST');e.currentTarget.reset();$('#travelForm [name=passengerCount]').value=1;message('#travelMessage','Travel record saved.');await fetchTravelList()}catch(err){message('#travelMessage',err.message,true)}
+ try{await api('/travel',body,'POST');$('#travelForm').reset();$('#travelForm [name=passengerCount]').value=1;message('#travelMessage','Travel record saved.');await fetchTravelList()}catch(err){message('#travelMessage',err.message,true)}
 });
 $('#applyTravelFilter').addEventListener('click',()=>fetchTravelList().catch(e=>alert(e.message)));
 $('#refreshTravel').addEventListener('click',()=>loadTravel().catch(e=>alert(e.message)));
