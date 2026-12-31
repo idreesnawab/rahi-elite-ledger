@@ -28,5 +28,7 @@ jobs:
       - run: node --check owner.mjs
       - run: node --check portal.mjs
       - run: node --check public/portal.js
+      - run: node --check public/offline.js
+      - run: node --check public/sw.js
       - run: node --check public/app.js
       - run: npm test
