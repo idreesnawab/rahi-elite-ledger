@@ -5,7 +5,8 @@ import argon2 from 'argon2';
 import { db, audit } from './db.mjs';
 
 const router=Router();
-const isOwner=(req,res,next)=>req.user?.role==='owner'?next():res.status(403).json({error:'Owner access required'});\nrouter.use(isOwner);
+const isOwner=(req,res,next)=>req.user?.role==='owner'?next():res.status(403).json({error:'Owner access required'});
+router.use(isOwner);
 const profileSchema=z.object({
   agencyName:z.string().trim().min(2).max(120),
   legalName:z.string().trim().max(160).optional().default(''),
