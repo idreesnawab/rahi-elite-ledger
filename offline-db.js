@@ -97,7 +97,7 @@
   if(scopeBranch)await api.setMeta('branch_cache:'+scopeBranch+':'+table,{complete:true,record_count:rows.length,updated_at:new Date().toISOString()});
  }
  async function enqueue(item){const row={...clone(item),mutation_id:item.mutation_id||('local-'+uuid()),status:'pending',created_at:item.created_at||new Date().toISOString(),attempts:0},p=await seal('outbox',row);await runTx(['outbox'],'readwrite',s=>request(s.outbox.put(p)));try{window.dispatchEvent(new Event('rahi-offline-queue-changed'));}catch(_){}return row;}
- const TABLE_MODULE={customers:'customers',transactions:'transactions',bookings:'bookings',suppliers:'suppliers',invoices:'invoices',customer_payments:'customer_payments',customer_refunds:'customer_refunds',vouchers:'vouchers',supplier_bills:'supplier_bills',supplier_payments:'supplier_payments',cashbook_transfers:'cashbook',currency_exchange_rates:'currency_rates',tickets:'tickets',visas:'visas',umrah_groups:'umrah_cases',umrah_cases:'umrah_cases',umrah_pilgrims:'umrah_cases',umrah_arrangements:'umrah_cases'};
+ const TABLE_MODULE={customers:'customers',transactions:'transactions',bookings:'bookings',suppliers:'suppliers',invoices:'invoices',customer_payments:'customer_payments',customer_refunds:'customer_refunds',vouchers:'vouchers',supplier_bills:'supplier_bills',supplier_payments:'supplier_payments',cashbook_transfers:'cashbook',currency_exchange_rates:'currency_rates',tickets:'tickets',visas:'visas',umrah_groups:'umrah_cases',umrah_cases:'umrah_cases',umrah_pilgrims:'umrah_cases',umrah_arrangements:'umrah_cases',agency_parties:'suppliers',agency_party_ledger:'suppliers'};
  async function localContext(client){
   const auth=await client?.auth?.getSession?.(),user=auth?.data?.session?.user;if(!user?.id)return null;
   const [profiles,memberships,permissionRows,branches]=await Promise.all([all('profiles'),all('branch_memberships'),all('branch_member_permissions'),all('branches')]);
@@ -112,7 +112,7 @@
    if(roleFor(branch)==='manager')return true;
    return ['customers','bookings','tickets','visas','umrah_cases'].includes(module)&&['view','add','edit'].includes(action);
   };
-  return {uid,profile,owner,memberships,permissionRows,branches,roleFor,can,allowed:new Set(owner?branches.map(x=>x.id):memberships.filter(x=>x.is_active!==false).map(x=>x.branch_id))};
+  const agencyParties=await all('agency_parties');return {uid,profile,owner,memberships,permissionRows,branches,roleFor,can,agencyParties,allowed:new Set(owner?branches.map(x=>x.id):memberships.filter(x=>x.is_active!==false).map(x=>x.branch_id))};
  }
  function scopeRows(table,rows,ctx){
   if(ctx.owner)return rows;
@@ -125,6 +125,8 @@
   if(table==='supplier_ledger_summary'||table==='supplier_payment_statement')return rows.filter(x=>ctx.supplierIds?.has(x.supplier_id)&&ctx.can(ctx.supplierBranches?.get(x.supplier_id),'suppliers','view'));
   const module=TABLE_MODULE[table];
   if(!module)return [];
+  if(table==='agency_parties')return rows.filter(x=>x.branch_id&&ctx.allowed.has(x.branch_id)&&ctx.can(x.branch_id,x.party_type==='passenger'?'customers':'suppliers','view'));
+  if(table==='agency_party_ledger')return rows.filter(x=>{const p=ctx.agencyParties.find(v=>v.id===x.party_id&&v.branch_id===x.branch_id);return p&&ctx.allowed.has(x.branch_id)&&ctx.can(x.branch_id,p.party_type==='passenger'?'customers':'suppliers','view');});
   return rows.filter(x=>x.branch_id&&ctx.allowed.has(x.branch_id)&&(table==='transactions'?(ctx.can(x.branch_id,'transactions','view')||ctx.can(x.branch_id,'cashbook','view')):ctx.can(x.branch_id,module,'view')));
  }
  function assertLocalWrite(table,operation,row,ctx,isExisting=false){
@@ -133,7 +135,9 @@
   if(table==='backup_history'){if(!ctx.owner||operation!=='insert'&&operation!=='upsert')throw new Error('Backup history is owner-only and append-only.');return;}
   if(table==='branch_transfers'){if(!ctx.owner)throw new Error('Branch transfer records can only be changed through the authorized transfer workflow.');return;}
   if(['profiles','branches','branch_memberships','branch_member_permissions'].includes(table))return;
-  const module=TABLE_MODULE[table],branch=row?.branch_id;
+  let module=TABLE_MODULE[table];const branch=row?.branch_id;
+  if(table==='agency_parties')module=row?.party_type==='passenger'?'customers':'suppliers';
+  if(table==='agency_party_ledger'){const p=ctx.agencyParties.find(v=>v.id===row?.party_id&&v.branch_id===branch);module=p?.party_type==='passenger'?'customers':'suppliers';}
   if(!module||!branch)throw new Error('Offline permission could not be verified for this record. No changes were made.');
   const action=operation==='delete'?'delete':operation==='update'||(operation==='upsert'&&isExisting)?'edit':'add';
   if(!ctx.can(branch,module,action))throw new Error('You do not have '+action+' permission for '+module+' in this branch. No changes were made.');
