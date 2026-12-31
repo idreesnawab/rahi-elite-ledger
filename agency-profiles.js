@@ -9,7 +9,7 @@
  function can(action,type){return typeof v11ClientCan==='function'&&v11ClientCan(type==='passenger'?'customers':'suppliers',action);}
  function partyTypeLabel(t){return ({agent:'Agent',company:'Company',bank:'Bank',passenger:'Passenger'})[t]||t;}
  async function load(){
-  if(!window.navigator.onLine && window.RahiOfflineDB?.getAll){try{parties=(await window.RahiOfflineDB.all('agency_parties')||[]).filter(x=>x.branch_id===activeBranchId);entries=(await window.RahiOfflineDB.all('agency_party_ledger')||[]).filter(x=>x.branch_id===activeBranchId);}catch(_){parties=[];entries=[];}}
+  if(!window.navigator.onLine && window.RahiOfflineDB?.all){try{parties=(await window.RahiOfflineDB.all('agency_parties')||[]).filter(x=>x.branch_id===activeBranchId);entries=(await window.RahiOfflineDB.all('agency_party_ledger')||[]).filter(x=>x.branch_id===activeBranchId);}catch(_){parties=[];entries=[];}}
   else {
    const [p,l]=await Promise.all([db.from('agency_parties').select('*').eq('branch_id',activeBranchId).order('name'),db.from('agency_party_ledger').select('*').eq('branch_id',activeBranchId).order('entry_date',{ascending:false})]);
    if(p.error||l.error){msg('Agency profiles are not ready: '+(p.error||l.error).message,true);return;}
