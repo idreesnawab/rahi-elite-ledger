@@ -1,0 +1,30 @@
+name: Ultimate Phase 5 CI
+on:
+  push:
+    branches:
+      - ultimate-system-phase5-documents
+  pull_request:
+    branches:
+      - ultimate-system-phase5-documents
+    paths:
+      - 'ultimate/**'
+      - '.github/workflows/ultimate-phase5-ci.yml'
+jobs:
+  phase5:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ultimate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - run: npm run check
+      - run: node --check documents.mjs
+      - run: node --check travel.mjs
+      - run: node --check umrah-hajj.mjs
+      - run: node --check owner.mjs
+      - run: node --check public/app.js
+      - run: npm test
