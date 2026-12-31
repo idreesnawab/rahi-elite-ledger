@@ -96,3 +96,35 @@ CREATE TABLE IF NOT EXISTS travel_cases (
 CREATE INDEX IF NOT EXISTS idx_travel_branch_type_date ON travel_cases(branch_id,service_type,start_date);
 CREATE INDEX IF NOT EXISTS idx_travel_customer ON travel_cases(customer_name);
 INSERT OR IGNORE INTO schema_migrations(version) VALUES ('0003_travel_operations');
+
+CREATE TABLE IF NOT EXISTS umrah_hajj_cases (
+ id TEXT PRIMARY KEY, branch_id TEXT NOT NULL REFERENCES branches(id),
+ service_type TEXT NOT NULL CHECK(service_type IN ('umrah','hajj')),
+ booking_mode TEXT NOT NULL CHECK(booking_mode IN ('individual','group')),
+ group_name TEXT NOT NULL DEFAULT '', customer_name TEXT NOT NULL, customer_phone TEXT NOT NULL DEFAULT '',
+ package_name TEXT NOT NULL, reference_no TEXT NOT NULL DEFAULT '', departure_date TEXT, return_date TEXT,
+ travelers_count INTEGER NOT NULL DEFAULT 1 CHECK(travelers_count BETWEEN 1 AND 500),
+ visa_status TEXT NOT NULL DEFAULT 'pending' CHECK(visa_status IN ('pending','submitted','approved','rejected','issued','not_required')),
+ booking_status TEXT NOT NULL DEFAULT 'pending' CHECK(booking_status IN ('pending','processing','confirmed','completed','cancelled','on_hold')),
+ makkah_hotel TEXT NOT NULL DEFAULT '', makkah_room TEXT NOT NULL DEFAULT '', madinah_hotel TEXT NOT NULL DEFAULT '', madinah_room TEXT NOT NULL DEFAULT '',
+ transport_details TEXT NOT NULL DEFAULT '', ziyarat_details TEXT NOT NULL DEFAULT '', airline TEXT NOT NULL DEFAULT '', flight_details TEXT NOT NULL DEFAULT '',
+ currency TEXT NOT NULL DEFAULT 'PKR' CHECK(currency IN ('PKR','SAR','USD')),
+ package_price REAL NOT NULL DEFAULT 0 CHECK(package_price>=0), estimated_cost REAL NOT NULL DEFAULT 0 CHECK(estimated_cost>=0),
+ notes TEXT NOT NULL DEFAULT '', created_by TEXT REFERENCES users(id), updated_by TEXT REFERENCES users(id),
+ created_at TEXT NOT NULL DEFAULT(datetime('now')), updated_at TEXT NOT NULL DEFAULT(datetime('now')), deleted_at TEXT,
+ CHECK(departure_date IS NULL OR return_date IS NULL OR return_date>=departure_date)
+);
+CREATE INDEX IF NOT EXISTS idx_umrah_branch_dates ON umrah_hajj_cases(branch_id,service_type,departure_date);
+CREATE INDEX IF NOT EXISTS idx_umrah_customer ON umrah_hajj_cases(customer_name);
+CREATE TABLE IF NOT EXISTS umrah_hajj_travelers (
+ id TEXT PRIMARY KEY, case_id TEXT NOT NULL REFERENCES umrah_hajj_cases(id), full_name TEXT NOT NULL,
+ phone TEXT NOT NULL DEFAULT '', passport_last4 TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT(datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_umrah_travelers_case ON umrah_hajj_travelers(case_id);
+CREATE TABLE IF NOT EXISTS umrah_hajj_documents (
+ id TEXT PRIMARY KEY, case_id TEXT NOT NULL REFERENCES umrah_hajj_cases(id), doc_type TEXT NOT NULL CHECK(doc_type IN ('invoice','receipt')),
+ document_no TEXT NOT NULL UNIQUE, amount REAL NOT NULL CHECK(amount>=0), currency TEXT NOT NULL CHECK(currency IN ('PKR','SAR','USD')),
+ notes TEXT NOT NULL DEFAULT '', issued_by TEXT REFERENCES users(id), created_at TEXT NOT NULL DEFAULT(datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_umrah_docs_case ON umrah_hajj_documents(case_id,created_at);
+INSERT OR IGNORE INTO schema_migrations(version) VALUES ('0004_umrah_hajj_management');
