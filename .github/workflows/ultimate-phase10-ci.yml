@@ -1,0 +1,80 @@
+name: Ultimate Phase 10 Final Verification
+on:
+  push:
+    branches:
+      - ultimate-system-phase10-final-testing-launch
+  pull_request:
+    branches:
+      - ultimate-system-phase9-backup-recovery
+    paths:
+      - 'ultimate/**'
+      - '.github/workflows/ultimate-phase10-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Integration, syntax and security inventory
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ultimate
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: ultimate/package-lock.json
+      - name: Install dependencies
+        run: npm install
+      - name: Check server and modules
+        run: |
+          npm run check
+          node --check owner.mjs
+          node --check travel.mjs
+          node --check umrah-hajj.mjs
+          node --check documents.mjs
+          node --check portal.mjs
+          node --check backup.mjs
+      - name: Check browser and PWA scripts
+        run: |
+          node --check public/app.js
+          node --check public/portal.js
+          node --check public/offline.js
+          node --check public/sw.js
+      - name: Run complete automated test suite
+        run: npm test
+      - name: Create dependency vulnerability inventory
+        shell: bash
+        run: |
+          npm audit --json > npm-audit.json || true
+          node --input-type=commonjs -e "
+            const fs=require('fs');
+            const report=JSON.parse(fs.readFileSync('npm-audit.json','utf8'));
+            const v=report.metadata?.vulnerabilities || {};
+            const lines=[
+              '## Dependency security inventory',
+              '',
+              '| Severity | Findings |',
+              '|---|---:|',
+              ...['critical','high','moderate','low','info'].map(k=>'| '+k+' | '+(v[k]||0)+' |'),
+              '',
+              'Total: '+(v.total||0),
+              '',
+              'This inventory is not a security certification. Any critical/high finding blocks live launch until remediated and re-tested.'
+            ];
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,lines.join('\\n')+'\\n');
+            console.log('Dependency vulnerability counts:',JSON.stringify(v));
+          "
+      - name: Upload dependency audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase10-npm-audit
+          path: ultimate/npm-audit.json
+          if-no-files-found: warn
+          retention-days: 14
