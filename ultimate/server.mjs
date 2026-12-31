@@ -111,6 +111,18 @@ app.put('/api/owner/permissions', requireAuth, (req,res) => {
   res.json({ok:true,role:parsed.data.role,updated:entries.length});
 });
 
+app.post('/api/auth/change-password', requireAuth, async (req,res) => {
+  const parsed=z.object({currentPassword:z.string().min(1).max(128),newPassword:z.string().min(12).max(128)}).safeParse(req.body);
+  if(!parsed.success) return res.status(400).json({error:'New password must be at least 12 characters'});
+  const user=db.prepare('SELECT password_hash FROM users WHERE id=?').get(req.user.id);
+  const valid=await argon2.verify(user.password_hash,parsed.data.currentPassword).catch(()=>false);
+  if(!valid) return res.status(401).json({error:'Current password is incorrect'});
+  const hash=await argon2.hash(parsed.data.newPassword,{type:argon2.argon2id});
+  db.prepare("UPDATE users SET password_hash=?,updated_at=datetime('now') WHERE id=?").run(hash,req.user.id);
+  audit({actorUserId:req.user.id,eventType:'auth.password_changed',targetType:'user',targetId:req.user.id,branchId:req.user.branch_id});
+  res.json({ok:true});
+});
+
 app.get('/api/audit', requireAuth, requirePermission('audit.read'), (req,res) => {
   const rows=db.prepare('SELECT id,actor_user_id,event_type,target_type,target_id,branch_id,details_json,created_at FROM audit_logs ORDER BY created_at DESC LIMIT 100').all();
   res.json({items:rows});
