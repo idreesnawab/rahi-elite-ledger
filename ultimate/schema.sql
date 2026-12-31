@@ -142,7 +142,7 @@ CREATE TABLE IF NOT EXISTS business_documents (
  subject TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '', terms TEXT NOT NULL DEFAULT '',
  created_by TEXT REFERENCES users(id), updated_by TEXT REFERENCES users(id),
  created_at TEXT NOT NULL DEFAULT(datetime('now')), updated_at TEXT NOT NULL DEFAULT(datetime('now')), deleted_at TEXT,
- CHECK(due_date IS NULL OR due_date>=issue_date), CHECK(discount<=subtotal), CHECK(total=subtotal-discount)
+ CHECK(due_date IS NULL OR due_date>=issue_date), CHECK(discount<=subtotal), CHECK(abs(total-(subtotal-discount))<0.01)
 );
 CREATE INDEX IF NOT EXISTS idx_business_docs_branch_date ON business_documents(branch_id,issue_date,document_type);
 CREATE INDEX IF NOT EXISTS idx_business_docs_customer ON business_documents(customer_name);
