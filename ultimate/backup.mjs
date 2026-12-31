@@ -10,7 +10,7 @@ const isOwner=(req,res,next)=>req.user?.role==='owner'?next():res.status(403).js
 router.use(isOwner);
 const here=path.dirname(fileURLToPath(import.meta.url));
 const backupDir=path.resolve(process.env.DATA_DIR||path.join(here,'data'),'backups');
-const schemaVersion='0008';
+const schemaVersion='0009';
 const tables=[
  'branches','users','role_permissions','app_settings','travel_cases','umrah_hajj_cases',
  'umrah_hajj_travelers','umrah_hajj_documents','business_documents','portal_customers',
@@ -73,7 +73,7 @@ router.post('/restore',(req,res)=>{
  try{
   validate(backup);
   const actual=crypto.createHash('sha256').update(JSON.stringify(backup)).digest('hex');
-  if(typeof fingerprint!=='string'||!crypto.timingSafeEqual(Buffer.from(actual),Buffer.from(fingerprint)))return res.status(400).json({error:'Backup fingerprint mismatch. Re-select and inspect the backup file.'});
+  if(typeof fingerprint!=='string'||!/^[a-f0-9]{64}$/.test(fingerprint)||!crypto.timingSafeEqual(Buffer.from(actual),Buffer.from(fingerprint)))return res.status(400).json({error:'Backup fingerprint mismatch. Re-select and inspect the backup file.'});
  }catch(e){return res.status(400).json({error:e.message||'Invalid backup fingerprint.'});}
  let safetyName;
  try{safetyName=saveSafetySnapshot();}catch(e){return res.status(500).json({error:'Restore stopped: could not create the pre-restore safety snapshot.'});}
@@ -90,11 +90,13 @@ router.post('/restore',(req,res)=>{
    }
    const fk=db.pragma('foreign_key_check');
    if(fk.length)throw new Error('Foreign-key validation failed during restore.');
+   db.prepare('DELETE FROM idempotency_records').run();
    const owner=db.prepare("SELECT COUNT(*) n FROM users WHERE role='owner' AND is_active=1 AND deleted_at IS NULL").get().n;
    if(!owner)throw new Error('Restore would leave no active owner.');
+   const actorExists=db.prepare('SELECT id FROM users WHERE id=?').get(req.user.id);
+   audit({actorUserId:actorExists?.id||null,eventType:'backup.restored',targetType:'backup',targetId:backup.createdAt,details:{restoredCounts:countRows(),safetySnapshot:safetyName}});
   });
   apply();
-  audit({actorUserId:req.user.id,eventType:'backup.restored',targetType:'backup',targetId:backup.createdAt,details:{restoredCounts:countRows(),safetySnapshot:safetyName}});
   res.json({ok:true,restoredCounts:countRows(),safetySnapshot:safetyName,message:'Restore completed. Existing browser sessions were not restored.'});
  }catch(e){
   res.status(400).json({error:'Restore rolled back; current database was not changed. '+e.message,safetySnapshot:safetyName});
