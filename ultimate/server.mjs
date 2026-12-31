@@ -95,6 +95,22 @@ app.post('/api/auth/logout', requireAuth, (req,res) => {
 });
 app.get('/api/auth/me', requireAuth, (req,res) => res.json({user:safeUser(req.user),csrfToken:req.session.csrfToken}));
 app.get('/api/owner/status', requireAuth, requirePermission('dashboard.read'), (_req,res) => res.json({ownerConfigured:ownerCount()>0, roles:['owner','manager','accountant','agent','staff'], phase:1}));
+const permissionKeys = ['dashboard.read','customers.read','customers.write','bookings.read','bookings.write','finance.read','finance.write','reports.read','staff.read','staff.manage','branches.read','branches.manage','settings.manage','audit.read'];
+app.put('/api/owner/permissions', requireAuth, (req,res) => {
+  if (req.user.role !== 'owner') return res.status(403).json({error:'Owner access required'});
+  const parsed=z.object({role:z.enum(['manager','accountant','agent','staff']),permissions:z.record(z.boolean())}).safeParse(req.body);
+  if(!parsed.success) return res.status(400).json({error:'Invalid permission update'});
+  const entries=Object.entries(parsed.data.permissions);
+  if(entries.length===0 || entries.some(([key])=>!permissionKeys.includes(key))) return res.status(400).json({error:'Unknown or empty permission set'});
+  const apply=db.transaction(() => {
+    const put=db.prepare("INSERT INTO role_permissions(role,permission,allowed,updated_at) VALUES (?,?,?,datetime('now')) ON CONFLICT(role,permission) DO UPDATE SET allowed=excluded.allowed,updated_at=datetime('now')");
+    for(const [permission,allowed] of entries) put.run(parsed.data.role,permission,allowed?1:0);
+    audit({actorUserId:req.user.id,eventType:'permissions.updated',targetType:'role',targetId:parsed.data.role,branchId:req.user.branch_id,details:{changed:entries.map(([permission])=>permission)}});
+  });
+  apply();
+  res.json({ok:true,role:parsed.data.role,updated:entries.length});
+});
+
 app.get('/api/audit', requireAuth, requirePermission('audit.read'), (req,res) => {
   const rows=db.prepare('SELECT id,actor_user_id,event_type,target_type,target_id,branch_id,details_json,created_at FROM audit_logs ORDER BY created_at DESC LIMIT 100').all();
   res.json({items:rows});
