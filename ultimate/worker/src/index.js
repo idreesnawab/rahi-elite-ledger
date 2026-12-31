@@ -297,6 +297,65 @@ export default { async fetch(request, env) {
 
 
   // Owner console API: profile, dashboard, branches, staff, permissions, portal admin and audit.
+  if(url.pathname.startsWith("/api/backup")){
+    const u=await currentUser();if(!u)return json({error:"Authentication required"},401);if(u.role!=="owner")return json({error:"Owner access required"},403);
+    const tail=url.pathname.slice("/api".length);
+    const backupTables=["branches","users","role_permissions","app_settings","travel_cases","umrah_hajj_cases","umrah_hajj_travelers","umrah_hajj_documents","business_documents","portal_customers","portal_requests","audit_logs"];
+  const backupSchema="0009";
+  const backupColumns={};
+  const getBackupColumns=async()=>{for(const name of backupTables){if(!backupColumns[name]){const info=await env.DB.prepare("PRAGMA table_info('"+name+"')").all();backupColumns[name]=(info.results||[]).map(x=>x.name);}}return backupColumns;};
+  const backupCounts=async()=>{const out={};for(const name of backupTables){const r=await env.DB.prepare("SELECT COUNT(*) n FROM "+name).first();out[name]=Number(r?.n||0);}return out;};
+  const takeSnapshot=async()=>{const data={};for(const name of backupTables){const rows=await env.DB.prepare("SELECT * FROM "+name).all();data[name]=rows.results||[];}const counts=await backupCounts();return {format:"RAHI-ELITE-ULTIMATE-BACKUP",schemaVersion:backupSchema,createdAt:new Date().toISOString(),branchCount:counts.branches,counts,data};};
+  const validateBackup=async input=>{
+    if(!input||typeof input!=="object"||input.format!=="RAHI-ELITE-ULTIMATE-BACKUP"||input.schemaVersion!==backupSchema||!input.data||typeof input.data!=="object")throw new Error("Unsupported or invalid RAHI ELITE backup file.");
+    const cols=await getBackupColumns(),counts={};let total=0;
+    for(const name of backupTables){const rows=input.data[name];if(!Array.isArray(rows))throw new Error("Backup is incomplete: missing "+name+".");counts[name]=rows.length;total+=rows.length;for(const row of rows){if(!row||typeof row!=="object"||Array.isArray(row))throw new Error("Invalid row in "+name+".");const keys=Object.keys(row);if(keys.length!==cols[name].length||keys.some(k=>!cols[name].includes(k))||cols[name].some(k=>!Object.prototype.hasOwnProperty.call(row,k)))throw new Error("Column mismatch in "+name+".");}}
+    const branches=new Set(input.data.branches.map(x=>x.id));if(!branches.size)throw new Error("Backup must contain at least one branch.");
+    const owners=input.data.users.filter(x=>x.role==="owner"&&x.is_active===1&&!x.deleted_at);if(!owners.length)throw new Error("Backup must contain at least one active owner account.");
+    for(const name of ["users","travel_cases","umrah_hajj_cases","business_documents","audit_logs"])for(const row of input.data[name])if(row.branch_id&&!branches.has(row.branch_id))throw new Error("Branch ownership reference is invalid in "+name+".");
+    if(total>5000)throw new Error("This backup exceeds the safe single-transaction restore limit of 5,000 records.");
+    return {counts,branches:input.data.branches.length,users:input.data.users.length,totalRecords:total};
+  };
+  if(request.method==="GET"&&tail==="/backup/manifest"){
+    const snap=await takeSnapshot(),branches=await env.DB.prepare("SELECT id,code,name,is_main FROM branches WHERE deleted_at IS NULL ORDER BY is_main DESC,name").all();
+    return json({format:"RAHI-ELITE-ULTIMATE-BACKUP",schemaVersion:backupSchema,tables:backupTables,counts:snap.counts,branches:branches.results||[],encryption:"Client-side AES-256-GCM; PBKDF2-SHA-256; 250,000 iterations"});
+  }
+  if(request.method==="GET"&&tail==="/backup/export"){
+    const snap=await takeSnapshot();await auditEvent(u,"backup.exported","backup",snap.createdAt,null,{scope:"all-branches"});return json(snap);
+  }
+  if(request.method==="GET"&&tail==="/backup/snapshots"){
+    const rows=await env.DB.prepare("SELECT key,value_json,updated_at FROM app_settings WHERE key LIKE 'backup.snapshot.%' ORDER BY updated_at DESC").all();
+    const items=(rows.results||[]).map(r=>{let value={};try{value=JSON.parse(r.value_json)}catch{}return {name:r.key.slice("backup.snapshot.".length),size:r.value_json.length,createdAt:r.updated_at||value.createdAt};});
+    return json({items});
+  }
+  const snapMatch=tail.match(/^\/backup\/snapshots\/(pre-restore-[A-Za-z0-9T_-]+\.json)$/);
+  if(snapMatch&&request.method==="GET"){
+    const row=await env.DB.prepare("SELECT value_json FROM app_settings WHERE key=?").bind("backup.snapshot."+snapMatch[1]).first();if(!row)return json({error:"Safety snapshot not found or invalid."},404);
+    try{const value=JSON.parse(row.value_json);await validateBackup(value);return json(value)}catch{return json({error:"Safety snapshot not found or invalid."},404);}
+  }
+  if(request.method==="POST"&&(tail==="/backup/inspect"||tail==="/backup/restore")){
+    if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+    if(tail==="/backup/inspect"){try{const result=await validateBackup(b?.backup);return json({valid:true,...result,warning:"Restore replaces the current application data. A protected pre-restore server snapshot will be created first."});}catch(e){return json({valid:false,error:e.message},400);}}
+    if(b?.confirmation!=="RESTORE RAHI ELITE DATA")return json({error:"The exact restore confirmation phrase is required."},400);
+    try{await validateBackup(b?.backup);const actual=await crypto.subtle.digest("SHA-256",enc.encode(JSON.stringify(b.backup))),actualHex=[...new Uint8Array(actual)].map(x=>x.toString(16).padStart(2,"0")).join("");if(typeof b.fingerprint!=="string"||!/^[a-f0-9]{64}$/.test(b.fingerprint)||!safeEq(actualHex,b.fingerprint))return json({error:"Backup fingerprint mismatch. Re-select and inspect the backup file."},400);}catch(e){return json({error:e.message||"Invalid backup fingerprint."},400);}
+    const safety=await takeSnapshot(),safetyName="pre-restore-"+new Date().toISOString().replace(/[:.]/g,"-")+"-"+randomId().slice(0,8)+".json";
+    const deleteOrder=[...backupTables].reverse(),statements=[];
+    for(const name of deleteOrder)statements.push(env.DB.prepare("DELETE FROM "+name));
+    const cols=await getBackupColumns();
+    for(const name of backupTables){for(const row of b.backup.data[name]){const keys=cols[name];statements.push(env.DB.prepare("INSERT INTO "+name+" ("+keys.join(",")+") VALUES ("+keys.map(()=>"?").join(",")+")").bind(...keys.map(k=>row[k])));}}
+    statements.push(env.DB.prepare("DELETE FROM idempotency_records"));
+    statements.push(env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,event_type,target_type,target_id,branch_id,details_json) VALUES(?,?,?,?,?,?,?)").bind(randomId(),u.id,"backup.restored","backup",b.backup.createdAt,u.branch_id,JSON.stringify({safetySnapshot:safetyName})));
+    try{
+      await env.DB.batch(statements);
+      const fk=await env.DB.prepare("PRAGMA foreign_key_check").first();if(fk)throw new Error("Foreign-key validation failed after restore.");
+      await env.DB.prepare("INSERT INTO app_settings(key,value_json,updated_by,updated_at) VALUES(?,?,NULL,datetime('now')) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_by=NULL,updated_at=datetime('now')").bind("backup.snapshot."+safetyName,JSON.stringify(safety)).run();
+      const restoredCounts=await backupCounts();return json({ok:true,restoredCounts,safetySnapshot:safetyName,message:"Restore completed. Existing browser sessions were not restored."});
+    }catch(e){return json({error:"Restore could not be verified. Check the database before continuing. "+String(e?.message||"Restore failed.")},500);}
+  }
+
+    return json({error:"Backup route not found"},404);
+  }
+
   if(url.pathname.startsWith("/api/owner")){
     const u=await currentUser();if(!u)return json({error:"Authentication required"},401);if(u.role!=="owner")return json({error:"Owner access required"},403);
     const tail=url.pathname.slice("/api/owner".length);
@@ -414,58 +473,6 @@ export default { async fetch(request, env) {
       const rows=await env.DB.prepare("SELECT a.id,a.event_type,a.target_type,a.target_id,a.created_at,u.full_name actor_name FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_user_id ORDER BY a.created_at DESC LIMIT 100").all();return json({items:rows.results||[]});
     }
 
-    const backupTables=["branches","users","role_permissions","app_settings","travel_cases","umrah_hajj_cases","umrah_hajj_travelers","umrah_hajj_documents","business_documents","portal_customers","portal_requests","audit_logs"];
-    const backupSchema="0009";
-    const backupColumns={};
-    const getBackupColumns=async()=>{for(const name of backupTables){if(!backupColumns[name]){const info=await env.DB.prepare("PRAGMA table_info('"+name+"')").all();backupColumns[name]=(info.results||[]).map(x=>x.name);}}return backupColumns;};
-    const backupCounts=async()=>{const out={};for(const name of backupTables){const r=await env.DB.prepare("SELECT COUNT(*) n FROM "+name).first();out[name]=Number(r?.n||0);}return out;};
-    const takeSnapshot=async()=>{const data={};for(const name of backupTables){const rows=await env.DB.prepare("SELECT * FROM "+name).all();data[name]=rows.results||[];}const counts=await backupCounts();return {format:"RAHI-ELITE-ULTIMATE-BACKUP",schemaVersion:backupSchema,createdAt:new Date().toISOString(),branchCount:counts.branches,counts,data};};
-    const validateBackup=async input=>{
-      if(!input||typeof input!=="object"||input.format!=="RAHI-ELITE-ULTIMATE-BACKUP"||input.schemaVersion!==backupSchema||!input.data||typeof input.data!=="object")throw new Error("Unsupported or invalid RAHI ELITE backup file.");
-      const cols=await getBackupColumns(),counts={};let total=0;
-      for(const name of backupTables){const rows=input.data[name];if(!Array.isArray(rows))throw new Error("Backup is incomplete: missing "+name+".");counts[name]=rows.length;total+=rows.length;for(const row of rows){if(!row||typeof row!=="object"||Array.isArray(row))throw new Error("Invalid row in "+name+".");const keys=Object.keys(row);if(keys.length!==cols[name].length||keys.some(k=>!cols[name].includes(k))||cols[name].some(k=>!Object.prototype.hasOwnProperty.call(row,k)))throw new Error("Column mismatch in "+name+".");}}
-      const branches=new Set(input.data.branches.map(x=>x.id));if(!branches.size)throw new Error("Backup must contain at least one branch.");
-      const owners=input.data.users.filter(x=>x.role==="owner"&&x.is_active===1&&!x.deleted_at);if(!owners.length)throw new Error("Backup must contain at least one active owner account.");
-      for(const name of ["users","travel_cases","umrah_hajj_cases","business_documents","audit_logs"])for(const row of input.data[name])if(row.branch_id&&!branches.has(row.branch_id))throw new Error("Branch ownership reference is invalid in "+name+".");
-      if(total>5000)throw new Error("This backup exceeds the safe single-transaction restore limit of 5,000 records.");
-      return {counts,branches:input.data.branches.length,users:input.data.users.length,totalRecords:total};
-    };
-    if(request.method==="GET"&&tail==="/backup/manifest"){
-      const snap=await takeSnapshot(),branches=await env.DB.prepare("SELECT id,code,name,is_main FROM branches WHERE deleted_at IS NULL ORDER BY is_main DESC,name").all();
-      return json({format:"RAHI-ELITE-ULTIMATE-BACKUP",schemaVersion:backupSchema,tables:backupTables,counts:snap.counts,branches:branches.results||[],encryption:"Client-side AES-256-GCM; PBKDF2-SHA-256; 250,000 iterations"});
-    }
-    if(request.method==="GET"&&tail==="/backup/export"){
-      const snap=await takeSnapshot();await auditEvent(u,"backup.exported","backup",snap.createdAt,null,{scope:"all-branches"});return json(snap);
-    }
-    if(request.method==="GET"&&tail==="/backup/snapshots"){
-      const rows=await env.DB.prepare("SELECT key,value_json,updated_at FROM app_settings WHERE key LIKE 'backup.snapshot.%' ORDER BY updated_at DESC").all();
-      const items=(rows.results||[]).map(r=>{let value={};try{value=JSON.parse(r.value_json)}catch{}return {name:r.key.slice("backup.snapshot.".length),size:r.value_json.length,createdAt:r.updated_at||value.createdAt};});
-      return json({items});
-    }
-    const snapMatch=tail.match(/^\/backup\/snapshots\/(pre-restore-[A-Za-z0-9T_-]+\.json)$/);
-    if(snapMatch&&request.method==="GET"){
-      const row=await env.DB.prepare("SELECT value_json FROM app_settings WHERE key=?").bind("backup.snapshot."+snapMatch[1]).first();if(!row)return json({error:"Safety snapshot not found or invalid."},404);
-      try{const value=JSON.parse(row.value_json);await validateBackup(value);return json(value)}catch{return json({error:"Safety snapshot not found or invalid."},404);}
-    }
-    if(request.method==="POST"&&(tail==="/backup/inspect"||tail==="/backup/restore")){
-      if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
-      if(tail==="/backup/inspect"){try{const result=await validateBackup(b?.backup);return json({valid:true,...result,warning:"Restore replaces the current application data. A protected pre-restore server snapshot will be created first."});}catch(e){return json({valid:false,error:e.message},400);}}
-      if(b?.confirmation!=="RESTORE RAHI ELITE DATA")return json({error:"The exact restore confirmation phrase is required."},400);
-      try{await validateBackup(b?.backup);const actual=await crypto.subtle.digest("SHA-256",enc.encode(JSON.stringify(b.backup))),actualHex=[...new Uint8Array(actual)].map(x=>x.toString(16).padStart(2,"0")).join("");if(typeof b.fingerprint!=="string"||!/^[a-f0-9]{64}$/.test(b.fingerprint)||!safeEq(actualHex,b.fingerprint))return json({error:"Backup fingerprint mismatch. Re-select and inspect the backup file."},400);}catch(e){return json({error:e.message||"Invalid backup fingerprint."},400);}
-      const safety=await takeSnapshot(),safetyName="pre-restore-"+new Date().toISOString().replace(/[:.]/g,"-")+"-"+randomId().slice(0,8)+".json";
-      const deleteOrder=[...backupTables].reverse(),statements=[];
-      for(const name of deleteOrder)statements.push(env.DB.prepare("DELETE FROM "+name));
-      const cols=await getBackupColumns();
-      for(const name of backupTables){for(const row of b.backup.data[name]){const keys=cols[name];statements.push(env.DB.prepare("INSERT INTO "+name+" ("+keys.join(",")+") VALUES ("+keys.map(()=>"?").join(",")+")").bind(...keys.map(k=>row[k])));}}
-      statements.push(env.DB.prepare("DELETE FROM idempotency_records"));
-      statements.push(env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,event_type,target_type,target_id,branch_id,details_json) VALUES(?,?,?,?,?,?,?)").bind(randomId(),u.id,"backup.restored","backup",b.backup.createdAt,u.branch_id,JSON.stringify({safetySnapshot:safetyName})));
-      try{
-        await env.DB.batch(statements);
-        const fk=await env.DB.prepare("PRAGMA foreign_key_check").first();if(fk)throw new Error("Foreign-key validation failed after restore.");
-        await writeSetting("backup.snapshot."+safetyName,safety);
-        const restoredCounts=await backupCounts();return json({ok:true,restoredCounts,safetySnapshot:safetyName,message:"Restore completed. Existing browser sessions were not restored."});
-      }catch(e){return json({error:"Restore could not be verified. Check the database before continuing. "+String(e?.message||"Restore failed.")},500);}
-    }
 
     return json({error:"Owner route not found"},404);
   }
