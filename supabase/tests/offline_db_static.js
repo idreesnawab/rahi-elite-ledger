@@ -5,7 +5,7 @@ const app=fs.readFileSync('index.html','utf8');
 const serviceWorker=fs.readFileSync('service-worker.js','utf8');
 const headers=fs.readFileSync('_headers','utf8');
 const required=[
- "DB_VERSION=3",
+ "DB_VERSION=4",
  "function scopeRows(table,rows,ctx)",
  "function assertLocalWrite(table,operation,row,ctx,isExisting=false)",
  "async function localContext(client)",
