@@ -1,0 +1,84 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import crypto from 'node:crypto';
+import argon2 from 'argon2';
+import { db, audit } from './db.mjs';
+
+const router=Router();
+const isOwner=(req,res,next)=>req.user?.role==='owner'?next():res.status(403).json({error:'Owner access required'});
+const profileSchema=z.object({
+  agencyName:z.string().trim().min(2).max(120),
+  legalName:z.string().trim().max(160).optional().default(''),
+  email:z.string().trim().email().max(254),
+  phone:z.string().trim().max(40).optional().default(''),
+  alternatePhone:z.string().trim().max(40).optional().default(''),
+  address:z.string().trim().max(300).optional().default(''),
+  city:z.string().trim().max(100).optional().default(''),
+  country:z.string().trim().max(100).optional().default('Pakistan'),
+  currency:z.enum(['PKR','SAR','USD']).default('PKR'),
+  timezone:z.string().trim().max(60).default('Asia/Karachi')
+});
+const readSetting=(key,fallback)=>{const row=db.prepare('SELECT value_json FROM app_settings WHERE key=?').get(key);if(!row)return fallback;try{return JSON.parse(row.value_json)}catch{return fallback}};
+const writeSetting=(key,value,userId)=>db.prepare("INSERT INTO app_settings(key,value_json,updated_by,updated_at) VALUES (?,?,?,datetime('now')) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,updated_by=excluded.updated_by,updated_at=datetime('now')").run(key,JSON.stringify(value),userId);
+const publicBranch=b=>({id:b.id,code:b.code,name:b.name,isMain:Boolean(b.is_main),isActive:Boolean(b.is_active),createdAt:b.created_at});
+router.get('/dashboard',(req,res)=>{
+ const staff=db.prepare("SELECT COUNT(*) n FROM users WHERE role!='owner' AND deleted_at IS NULL").get().n;
+ const activeStaff=db.prepare("SELECT COUNT(*) n FROM users WHERE role!='owner' AND is_active=1 AND deleted_at IS NULL").get().n;
+ const branches=db.prepare("SELECT COUNT(*) n FROM branches WHERE is_active=1 AND deleted_at IS NULL").get().n;
+ const profile=readSetting('business.profile',null);
+ const recent=db.prepare("SELECT a.id,a.event_type,a.target_type,a.target_id,a.created_at,u.full_name actor_name FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_user_id ORDER BY a.created_at DESC,a.rowid DESC LIMIT 8").all();
+ res.json({metrics:{staff,activeStaff,branches,ownerAccounts:db.prepare("SELECT COUNT(*) n FROM users WHERE role='owner' AND deleted_at IS NULL").get().n},profileConfigured:Boolean(profile),agencyName:profile?.agencyName||'RAHI ELITE',recentActivity:recent});
+});
+router.get('/profile',(req,res)=>res.json({profile:readSetting('business.profile',{agencyName:'RAHI ELITE TRAVEL AGENCY',legalName:'',email:'',phone:'',alternatePhone:'',address:'',city:'',country:'Pakistan',currency:'PKR',timezone:'Asia/Karachi'})}));
+router.put('/profile',isOwner,(req,res)=>{
+ const parsed=profileSchema.safeParse(req.body);if(!parsed.success)return res.status(400).json({error:'Please check the agency profile fields'});
+ writeSetting('business.profile',parsed.data,req.user.id);
+ audit({actorUserId:req.user.id,eventType:'business.profile.updated',targetType:'business_profile',targetId:'business.profile',branchId:req.user.branch_id,details:{fields:Object.keys(parsed.data)}});
+ res.json({ok:true,profile:parsed.data});
+});
+router.get('/branches',(req,res)=>res.json({items:db.prepare('SELECT * FROM branches WHERE deleted_at IS NULL ORDER BY is_main DESC,name COLLATE NOCASE').all().map(publicBranch)}));
+router.post('/branches',isOwner,(req,res)=>{
+ const p=z.object({code:z.string().trim().min(2).max(20).regex(/^[A-Za-z0-9_-]+$/),name:z.string().trim().min(2).max(100)}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:'Enter a valid branch code and name'});
+ const id=crypto.randomUUID();
+ try{db.prepare('INSERT INTO branches(id,code,name,is_main) VALUES (?,?,?,0)').run(id,p.data.code.toUpperCase(),p.data.name)}
+ catch(e){if(String(e.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'Branch code already exists'});throw e}
+ audit({actorUserId:req.user.id,eventType:'branch.created',targetType:'branch',targetId:id,branchId:req.user.branch_id,details:{code:p.data.code.toUpperCase(),name:p.data.name}});
+ res.status(201).json({branch:publicBranch(db.prepare('SELECT * FROM branches WHERE id=?').get(id))});
+});
+router.patch('/branches/:id',isOwner,(req,res)=>{
+ const p=z.object({name:z.string().trim().min(2).max(100).optional(),isActive:z.boolean().optional()}).refine(v=>Object.keys(v).length>0).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:'Invalid branch update'});
+ const branch=db.prepare('SELECT * FROM branches WHERE id=? AND deleted_at IS NULL').get(req.params.id);
+ if(!branch)return res.status(404).json({error:'Branch not found'});
+ if(branch.is_main&&p.data.isActive===false)return res.status(400).json({error:'The main branch cannot be deactivated'});
+ if(p.data.isActive===false){const assigned=db.prepare('SELECT COUNT(*) n FROM users WHERE branch_id=? AND is_active=1 AND deleted_at IS NULL').get(branch.id).n;if(assigned)return res.status(409).json({error:'Move or deactivate assigned staff before deactivating this branch'});}
+ db.prepare("UPDATE branches SET name=COALESCE(?,name),is_active=COALESCE(?,is_active),updated_at=datetime('now') WHERE id=?").run(p.data.name??null,p.data.isActive===undefined?null:(p.data.isActive?1:0),branch.id);
+ audit({actorUserId:req.user.id,eventType:'branch.updated',targetType:'branch',targetId:branch.id,branchId:req.user.branch_id,details:p.data});
+ res.json({branch:publicBranch(db.prepare('SELECT * FROM branches WHERE id=?').get(branch.id))});
+});
+router.get('/staff',(req,res)=>{
+ const items=db.prepare("SELECT u.id,u.full_name,u.email,u.role,u.branch_id,u.is_active,u.last_login_at,u.created_at,b.name branch_name FROM users u LEFT JOIN branches b ON b.id=u.branch_id WHERE u.role!='owner' AND u.deleted_at IS NULL ORDER BY u.created_at DESC").all();
+ res.json({items:items.map(u=>({id:u.id,fullName:u.full_name,email:u.email,role:u.role,branchId:u.branch_id,branchName:u.branch_name,isActive:Boolean(u.is_active),lastLoginAt:u.last_login_at,createdAt:u.created_at}))});
+});
+router.post('/staff',isOwner,async(req,res)=>{
+ const p=z.object({fullName:z.string().trim().min(2).max(100),email:z.string().trim().email().max(254),role:z.enum(['manager','accountant','agent','staff']),branchId:z.string().uuid(),password:z.string().min(12).max(128)}).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:'Enter valid staff details. Password must be at least 12 characters.'});
+ const branch=db.prepare('SELECT id FROM branches WHERE id=? AND is_active=1 AND deleted_at IS NULL').get(p.data.branchId);if(!branch)return res.status(400).json({error:'Select an active branch'});
+ const id=crypto.randomUUID(),hash=await argon2.hash(p.data.password,{type:argon2.argon2id});
+ try{db.prepare('INSERT INTO users(id,full_name,email,password_hash,role,branch_id,must_change_password) VALUES (?,?,?,?,?,?,1)').run(id,p.data.fullName,p.data.email,hash,p.data.role,p.data.branchId)}
+ catch(e){if(String(e.code||'').includes('CONSTRAINT'))return res.status(409).json({error:'An account with this email already exists'});throw e}
+ audit({actorUserId:req.user.id,eventType:'staff.created',targetType:'user',targetId:id,branchId:p.data.branchId,details:{role:p.data.role}});
+ res.status(201).json({staff:{id,fullName:p.data.fullName,email:p.data.email,role:p.data.role,branchId:p.data.branchId,isActive:true,mustChangePassword:true}});
+});
+router.patch('/staff/:id',isOwner,(req,res)=>{
+ const p=z.object({fullName:z.string().trim().min(2).max(100).optional(),role:z.enum(['manager','accountant','agent','staff']).optional(),branchId:z.string().uuid().optional(),isActive:z.boolean().optional()}).refine(v=>Object.keys(v).length>0).safeParse(req.body);
+ if(!p.success)return res.status(400).json({error:'Invalid staff update'});
+ const user=db.prepare("SELECT * FROM users WHERE id=? AND role!='owner' AND deleted_at IS NULL").get(req.params.id);if(!user)return res.status(404).json({error:'Staff account not found'});
+ if(p.data.branchId&&!db.prepare('SELECT id FROM branches WHERE id=? AND is_active=1 AND deleted_at IS NULL').get(p.data.branchId))return res.status(400).json({error:'Select an active branch'});
+ db.prepare("UPDATE users SET full_name=COALESCE(?,full_name),role=COALESCE(?,role),branch_id=COALESCE(?,branch_id),is_active=COALESCE(?,is_active),updated_at=datetime('now') WHERE id=?").run(p.data.fullName??null,p.data.role??null,p.data.branchId??null,p.data.isActive===undefined?null:(p.data.isActive?1:0),user.id);
+ audit({actorUserId:req.user.id,eventType:'staff.updated',targetType:'user',targetId:user.id,branchId:p.data.branchId||user.branch_id,details:p.data});
+ res.json({ok:true});
+});
+router.get('/audit',(req,res)=>res.json({items:db.prepare("SELECT a.id,a.event_type,a.target_type,a.target_id,a.created_at,u.full_name actor_name FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_user_id ORDER BY a.created_at DESC,a.rowid DESC LIMIT 100").all()}));
+export default router;
