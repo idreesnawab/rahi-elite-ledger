@@ -119,7 +119,7 @@ app.post('/api/auth/change-password', requireAuth, async (req,res) => {
   const valid=await argon2.verify(user.password_hash,parsed.data.currentPassword).catch(()=>false);
   if(!valid) return res.status(401).json({error:'Current password is incorrect'});
   const hash=await argon2.hash(parsed.data.newPassword,{type:argon2.argon2id});
-  db.prepare("UPDATE users SET password_hash=?,updated_at=datetime('now') WHERE id=?").run(hash,req.user.id);
+  db.prepare("UPDATE users SET password_hash=?,must_change_password=0,updated_at=datetime('now') WHERE id=?").run(hash,req.user.id);
   audit({actorUserId:req.user.id,eventType:'auth.password_changed',targetType:'user',targetId:req.user.id,branchId:req.user.branch_id});
   res.json({ok:true});
 });
