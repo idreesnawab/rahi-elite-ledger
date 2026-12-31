@@ -31,7 +31,7 @@ const values=v=>[v.serviceType,v.customerName,v.customerPhone,v.referenceNo,v.pr
 
 router.get('/meta',guard('bookings.read'),(req,res)=>{
  const branches=db.prepare("SELECT id,code,name FROM branches WHERE is_active=1 AND deleted_at IS NULL ORDER BY is_main DESC,name").all();
- res.json({serviceTypes:types,statuses,branches:req.user.role==='owner'?branches:branches.filter(b=>b.id===req.user.branch_id),canWrite:can(req,'bookings.write')});
+ res.json({serviceTypes:types,statuses,branches:req.user.role==='owner'?branches:branches.filter(b=>b.id===req.user.branch_id),isOwner:req.user.role==='owner',canWrite:can(req,'bookings.write')});
 });
 router.get('/',guard('bookings.read'),(req,res)=>{
  const p=z.object({type:z.enum(types).optional(),status:z.enum(statuses).optional(),q:z.string().trim().max(100).optional(),limit:z.coerce.number().int().min(1).max(200).default(100)}).safeParse(req.query);
