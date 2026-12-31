@@ -32,7 +32,7 @@ async function loadTravel(){
  $('#travelFilterType').innerHTML='<option value="">All services</option>'+travelMeta.serviceTypes.map(x=>'<option value="'+x+'">'+serviceLabels[x]+'</option>').join('');
  $('#travelFilterStatus').innerHTML='<option value="">All statuses</option>'+travelMeta.statuses.map(x=>'<option value="'+x+'">'+statusLabels[x]+'</option>').join('');
  $('#travelBranch').innerHTML=travelMeta.branches.map(b=>'<option value="'+b.id+'">'+esc(b.name)+'</option>').join('');
- $('#travelBranchWrap').classList.toggle('hidden',!travelMeta.branches.length||travelMeta.branches.length===1&&travelMeta.branches[0].id!==undefined&&travelMeta.branches[0].code==='');
+ $('#travelBranchWrap').classList.toggle('hidden',!travelMeta.isOwner);
  $('#travelForm').classList.toggle('hidden',!travelMeta.canWrite);
  $('#travelSubmit').disabled=!travelMeta.canWrite;
  await fetchTravelList();
@@ -50,7 +50,7 @@ async function fetchTravelList(){
 $('#travelForm').addEventListener('submit',async e=>{
  e.preventDefault();const f=new FormData(e.currentTarget);
  const body={serviceType:f.get('serviceType'),customerName:f.get('customerName'),customerPhone:f.get('customerPhone'),referenceNo:f.get('referenceNo'),providerName:f.get('providerName'),origin:f.get('origin'),destination:f.get('destination'),startDate:f.get('startDate')||null,endDate:f.get('endDate')||null,passengerCount:Number(f.get('passengerCount')),status:f.get('status'),details:f.get('details'),internalNotes:f.get('internalNotes')};
- if(travelMeta.branches.length>1||travelMeta.branches[0]?.code==='MAIN-001')body.branchId=f.get('branchId');
+ if(travelMeta.isOwner)body.branchId=f.get('branchId');
  try{await api('/travel',body,'POST');e.currentTarget.reset();$('#travelForm [name=passengerCount]').value=1;message('#travelMessage','Travel record saved.');await fetchTravelList()}catch(err){message('#travelMessage',err.message,true)}
 });
 $('#applyTravelFilter').addEventListener('click',()=>fetchTravelList().catch(e=>alert(e.message)));
