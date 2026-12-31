@@ -8,10 +8,10 @@
   "theme_color": "#10233f",
   "icons": [
     {
-      "src": "/offline-icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "src": "/rahi-elite-logo.png",
+      "sizes": "360x211",
+      "type": "image/png",
+      "purpose": "any"
     }
   ]
 }
