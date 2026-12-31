@@ -61,5 +61,75 @@ export default { async fetch(request, env) {
   if(request.method==="POST"&&url.pathname==="/api/auth/logout"){ const s=await getSession(); if(!s?.data?.userId)return json({error:"Authentication required"},401); if(!csrfValid(s))return json({error:"Invalid request token"},403); await env.DB.prepare("DELETE FROM sessions WHERE sid=?").bind(s.sid).run(); return json({ok:true},200,{"set-cookie":"rahi.sid=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0"}); }
   if(request.method==="POST"&&url.pathname==="/api/auth/bootstrap"){if(!env.BOOTSTRAP_TOKEN||!env.SESSION_SECRET)return json({error:"Bootstrap and session secrets must be configured before owner setup"},503);const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role='owner' AND deleted_at IS NULL AND is_active=1").first();if(Number(count?.n||0)>0)return json({error:"Initial owner is already configured"},409);const s=await getSession();if(!csrfValid(s))return json({error:"Invalid request token"},403);let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}if(typeof b.token!=="string"||!safeEq(b.token,env.BOOTSTRAP_TOKEN)||typeof b.fullName!=="string"||b.fullName.trim().length<2||b.fullName.length>100||typeof b.email!=="string"||b.email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email.trim())||typeof b.password!=="string"||b.password.length<12||b.password.length>128)return json({error:"Invalid setup details or authorization"},400);const exists=await env.DB.prepare("SELECT id FROM users WHERE email=? COLLATE NOCASE").bind(b.email.trim()).first();if(exists)return json({error:"Email already exists"},409);const branch=crypto.randomUUID(),uid=crypto.randomUUID(),pw=await hash(b.password);try{await env.DB.batch([env.DB.prepare("INSERT INTO branches(id,code,name,is_main) VALUES(?,?,?,1)").bind(branch,"MAIN-001","Main Branch"),env.DB.prepare("INSERT INTO users(id,full_name,email,password_hash,role,branch_id) VALUES(?,?,?,?, 'owner', ?)").bind(uid,b.fullName.trim(),b.email.trim().toLowerCase(),pw,branch),env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,event_type,target_type,target_id,branch_id,details_json) VALUES(?,?,?,?,?,?,?)").bind(crypto.randomUUID(),uid,"owner.bootstrap","user",uid,branch,'{"role":"owner"}')]);}catch{return json({error:"Owner setup failed"},500);}const sid=crypto.randomUUID(),data={userId:uid,csrfToken:b64(crypto.getRandomValues(new Uint8Array(32)))};const exp=await putSession(sid,data);const user=await env.DB.prepare("SELECT id,full_name,email,role,branch_id,must_change_password FROM users WHERE id=?").bind(uid).first();return json({user:{id:user.id,fullName:user.full_name,email:user.email,role:user.role,branchId:user.branch_id,mustChangePassword:Boolean(user.must_change_password)},csrfToken:data.csrfToken},201,{"set-cookie":await hmac(env.SESSION_SECRET,sid).then(sig=>sidCookie(sid,sig,exp))});}
   if(request.method==="POST"&&url.pathname==="/api/auth/login"){ if(!env.SESSION_SECRET)return json({error:"Session signing secret is not configured"},503); let b; try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)} if(typeof b.email!=="string"||b.email.length>254||typeof b.password!=="string"||!b.password||b.password.length>128)return json({error:"Invalid login details"},400); if(!await rateAllowed(b.email.trim()))return json({error:"Too many login attempts; try again in 15 minutes"},429); const u=await env.DB.prepare("SELECT * FROM users WHERE email=? COLLATE NOCASE AND is_active=1 AND deleted_at IS NULL").bind(b.email.trim()).first(); if(!u||!await verify(b.password,u.password_hash))return json({error:u&&String(u.password_hash).startsWith("$argon2")?"Legacy Argon2 password requires a verified migration path":"Email or password is incorrect"},401); const sid=randomId(),data={userId:u.id,csrfToken:b64(crypto.getRandomValues(new Uint8Array(32)))}; const exp=await putSession(sid,data); await env.DB.prepare("UPDATE users SET last_login_at=datetime('now'),updated_at=datetime('now') WHERE id=?").bind(u.id).run(); await env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,event_type,target_type,target_id,branch_id,details_json) VALUES(?,?,?,?,?,?,?)").bind(randomId(),u.id,"auth.login","user",u.id,u.branch_id,"{}").run(); return json({user:{id:u.id,fullName:u.full_name,email:u.email,role:u.role,branchId:u.branch_id,mustChangePassword:Boolean(u.must_change_password)},csrfToken:data.csrfToken},200,{"set-cookie":await hmac(env.SESSION_SECRET,sid).then(sig=>sidCookie(sid,sig,exp))}); }
+
+  // Travel operations API — D1 implementation with branch isolation and permission checks.
+  const travelTypes=["umrah","hajj","visa","ticket","hotel","transport","tour"];
+  const travelStatuses=["pending","processing","confirmed","completed","cancelled","on_hold"];
+  const travelCols=["service_type","customer_name","customer_phone","reference_no","provider_name","origin","destination","start_date","end_date","passenger_count","status","details","internal_notes"];
+  const travelMap=r=>({id:r.id,branchId:r.branch_id,serviceType:r.service_type,customerName:r.customer_name,customerPhone:r.customer_phone,referenceNo:r.reference_no,providerName:r.provider_name,origin:r.origin,destination:r.destination,startDate:r.start_date,endDate:r.end_date,passengerCount:r.passenger_count,status:r.status,details:r.details,internalNotes:r.internal_notes,createdAt:r.created_at,updatedAt:r.updated_at});
+  const currentUser=async()=>{const s=await getSession();if(!s?.data?.userId)return null;return await env.DB.prepare("SELECT id,full_name,email,role,branch_id FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL").bind(s.data.userId).first();};
+  const allowed=async(u,p)=>u.role==="owner"||(await env.DB.prepare("SELECT allowed FROM role_permissions WHERE role=? AND permission=?").bind(u.role,p).first())?.allowed===1;
+  const auditEvent=async(u,event,target,id,branch,details={})=>env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,event_type,target_type,target_id,branch_id,details_json) VALUES(?,?,?,?,?,?,?)").bind(randomId(),u.id,event,target,id,branch,JSON.stringify(details)).run();
+  if(url.pathname.startsWith("/api/travel")){
+    const u=await currentUser(); if(!u)return json({error:"Authentication required"},401);
+    const tail=url.pathname.slice("/api/travel".length);
+    if(request.method==="GET"&&tail==="/meta"){
+      if(!await allowed(u,"bookings.read"))return json({error:"Permission denied"},403);
+      const rows=await env.DB.prepare("SELECT id,code,name FROM branches WHERE is_active=1 AND deleted_at IS NULL ORDER BY is_main DESC,name").all();
+      return json({serviceTypes:travelTypes,statuses:travelStatuses,branches:(rows.results||[]).filter(b=>u.role==="owner"||b.id===u.branch_id),isOwner:u.role==="owner",canWrite:await allowed(u,"bookings.write")});
+    }
+    if(request.method==="GET"&&tail===""){
+      if(!await allowed(u,"bookings.read"))return json({error:"Permission denied"},403);
+      const type=url.searchParams.get("type"),status=url.searchParams.get("status"),q=(url.searchParams.get("q")||"").trim(),limit=Math.min(200,Math.max(1,Number(url.searchParams.get("limit")||100)));
+      if((type&&!travelTypes.includes(type))||(status&&!travelStatuses.includes(status))||q.length>100||!Number.isInteger(limit))return json({error:"Invalid search filters"},400);
+      let sql="SELECT * FROM travel_cases WHERE deleted_at IS NULL",args=[];
+      if(u.role!=="owner"){sql+=" AND branch_id=?";args.push(u.branch_id);}
+      if(type){sql+=" AND service_type=?";args.push(type);} if(status){sql+=" AND status=?";args.push(status);}
+      if(q){sql+=" AND (customer_name LIKE ? OR customer_phone LIKE ? OR reference_no LIKE ? OR provider_name LIKE ?)";const term="%"+q+"%";args.push(term,term,term,term);}
+      sql+=" ORDER BY updated_at DESC LIMIT ?";args.push(limit);
+      const rows=await env.DB.prepare(sql).bind(...args).all();return json({items:(rows.results||[]).map(travelMap)});
+    }
+    if(request.method==="POST"&&tail===""){
+      if(!await allowed(u,"bookings.write"))return json({error:"Permission denied"},403);
+      if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);
+      let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      const str=(v,max,def="")=>v===undefined?def:typeof v==="string"?v.trim():null;
+      const v={serviceType:b.serviceType,customerName:str(b.customerName,120),customerPhone:str(b.customerPhone,40),referenceNo:str(b.referenceNo,100),providerName:str(b.providerName,120),origin:str(b.origin,120),destination:str(b.destination,120),startDate:b.startDate??null,endDate:b.endDate??null,passengerCount:b.passengerCount??1,status:b.status??"pending",details:str(b.details,4000),internalNotes:str(b.internalNotes,4000)};
+      const lengths=[["customerName",120],["customerPhone",40],["referenceNo",100],["providerName",120],["origin",120],["destination",120],["details",4000],["internalNotes",4000]];
+      if(!travelTypes.includes(v.serviceType)||!v.customerName||v.customerName.length<2||lengths.some(([k,m])=>v[k]===null||v[k].length>m)||!Number.isInteger(v.passengerCount)||v.passengerCount<1||v.passengerCount>500||!travelStatuses.includes(v.status)||[v.startDate,v.endDate].some(d=>d!==null&&(typeof d!=="string"||!/^\\d{4}-\\d{2}-\\d{2}$/.test(d)))||(v.startDate&&v.endDate&&v.endDate<v.startDate))return json({error:"Invalid travel record"},400);
+      const branch=u.role==="owner"?(typeof b.branchId==="string"?b.branchId:u.branch_id):u.branch_id;
+      const active=await env.DB.prepare("SELECT id FROM branches WHERE id=? AND is_active=1 AND deleted_at IS NULL").bind(branch).first();if(!active)return json({error:"Select an active branch"},400);
+      const id=randomId(),vals=travelCols.map(c=>v[({service_type:"serviceType",customer_name:"customerName",customer_phone:"customerPhone",reference_no:"referenceNo",provider_name:"providerName",start_date:"startDate",end_date:"endDate",passenger_count:"passengerCount",internal_notes:"internalNotes"}[c]||c)]);
+      await env.DB.prepare("INSERT INTO travel_cases(id,branch_id,"+travelCols.join(",")+",created_by,updated_by) VALUES("+Array(travelCols.length+4).fill("?").join(",")+")").bind(id,branch,...vals,u.id,u.id).run();
+      await auditEvent(u,"travel_case.created","travel_case",id,branch,{serviceType:v.serviceType,status:v.status});
+      const row=await env.DB.prepare("SELECT * FROM travel_cases WHERE id=?").bind(id).first();return json({item:travelMap(row)},201);
+    }
+    const match=tail.match(/^\\/([0-9a-f-]{36})$/i);
+    if(match&&request.method==="PATCH"){
+      if(!await allowed(u,"bookings.write"))return json({error:"Permission denied"},403);
+      if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);
+      let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      const allowedKeys=["serviceType","customerName","customerPhone","referenceNo","providerName","origin","destination","startDate","endDate","passengerCount","status","details","internalNotes"];
+      if(!b||typeof b!=="object"||Array.isArray(b)||!Object.keys(b).length||Object.keys(b).some(k=>!allowedKeys.includes(k)))return json({error:"Invalid update"},400);
+      let sql="SELECT * FROM travel_cases WHERE id=? AND deleted_at IS NULL",args=[match[1]];if(u.role!=="owner"){sql+=" AND branch_id=?";args.push(u.branch_id);}
+      const old=await env.DB.prepare(sql).bind(...args).first();if(!old)return json({error:"Travel record not found"},404);
+      const current={serviceType:old.service_type,customerName:old.customer_name,customerPhone:old.customer_phone,referenceNo:old.reference_no,providerName:old.provider_name,origin:old.origin,destination:old.destination,startDate:old.start_date,endDate:old.end_date,passengerCount:old.passenger_count,status:old.status,details:old.details,internalNotes:old.internal_notes,...b};
+      if(!travelTypes.includes(current.serviceType)||typeof current.customerName!=="string"||current.customerName.trim().length<2||current.customerName.length>120||!travelStatuses.includes(current.status)||!Number.isInteger(current.passengerCount)||current.passengerCount<1||current.passengerCount>500||[current.startDate,current.endDate].some(d=>d!==null&&(typeof d!=="string"||!/^\\d{4}-\\d{2}-\\d{2}$/.test(d)))||(current.startDate&&current.endDate&&current.endDate<current.startDate))return json({error:"Invalid travel record"},400);
+      const mapKeys={serviceType:"service_type",customerName:"customer_name",customerPhone:"customer_phone",referenceNo:"reference_no",providerName:"provider_name",origin:"origin",destination:"destination",startDate:"start_date",endDate:"end_date",passengerCount:"passenger_count",status:"status",details:"details",internalNotes:"internal_notes"};
+      const sets=Object.keys(b).map(k=>mapKeys[k]+"=?"),vals=Object.keys(b).map(k=>b[k]);await env.DB.prepare("UPDATE travel_cases SET "+sets.join(",")+",updated_by=?,updated_at=datetime('now') WHERE id=?").bind(...vals,u.id,old.id).run();
+      await auditEvent(u,"travel_case.updated","travel_case",old.id,old.branch_id,{fields:Object.keys(b)});
+      return json({item:travelMap(await env.DB.prepare("SELECT * FROM travel_cases WHERE id=?").bind(old.id).first())});
+    }
+    if(match&&request.method==="DELETE"){
+      if(!await allowed(u,"bookings.write"))return json({error:"Permission denied"},403);
+      if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);
+      let sql="SELECT * FROM travel_cases WHERE id=? AND deleted_at IS NULL",args=[match[1]];if(u.role!=="owner"){sql+=" AND branch_id=?";args.push(u.branch_id);}
+      const old=await env.DB.prepare(sql).bind(...args).first();if(!old)return json({error:"Travel record not found"},404);
+      await env.DB.prepare("UPDATE travel_cases SET deleted_at=datetime('now'),updated_by=?,updated_at=datetime('now') WHERE id=?").bind(u.id,old.id).run();
+      await auditEvent(u,"travel_case.archived","travel_case",old.id,old.branch_id);return json({ok:true});
+    }
+    return json({error:"Travel route not found"},404);
+  }
+
   return json({error:"Route not migrated yet"},404);
 } };
