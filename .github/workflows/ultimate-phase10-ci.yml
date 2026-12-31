@@ -11,7 +11,7 @@ on:
       - '.github/workflows/ultimate-phase10-ci.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   verify:
@@ -29,6 +29,15 @@ jobs:
           node-version: 20
       - name: Install dependencies
         run: npm install
+      - name: Commit reproducible dependency lockfile
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add package-lock.json package.json
+          if ! git diff --cached --quiet; then
+            git commit -m 'Lock patched Ultimate dependencies'
+            git push
+          fi
       - name: Check server and modules
         run: |
           npm run check
