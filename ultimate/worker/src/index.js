@@ -329,6 +329,12 @@ export default { async fetch(request, env) {
     const branches=new Set(input.data.branches.map(x=>x.id));if(!branches.size)throw new Error("Backup must contain at least one branch.");
     const owners=input.data.users.filter(x=>x.role==="owner"&&x.is_active===1&&!x.deleted_at);if(!owners.length)throw new Error("Backup must contain at least one active owner account.");
     for(const name of ["users","travel_cases","umrah_hajj_cases","business_documents","audit_logs"])for(const row of input.data[name])if(row.branch_id&&!branches.has(row.branch_id))throw new Error("Branch ownership reference is invalid in "+name+".");
+    const userIds=new Set(input.data.users.map(x=>x.id)),caseIds=new Set(input.data.umrah_hajj_cases.map(x=>x.id)),portalIds=new Set(input.data.portal_customers.map(x=>x.id));
+    for(const name of ["users","travel_cases","umrah_hajj_cases","business_documents","portal_customers","app_settings"])for(const row of input.data[name])for(const col of ["created_by","updated_by"])if(row[col]&&!userIds.has(row[col]))throw new Error("User reference is invalid in "+name+"."+col+".");
+    for(const row of input.data.umrah_hajj_documents)if(row.issued_by&&!userIds.has(row.issued_by))throw new Error("User reference is invalid in umrah_hajj_documents.issued_by.");
+    for(const row of input.data.audit_logs)if((row.actor_user_id&&!userIds.has(row.actor_user_id))||(row.branch_id&&!branches.has(row.branch_id)))throw new Error("Audit ownership reference is invalid.");
+    for(const name of ["umrah_hajj_travelers","umrah_hajj_documents"])for(const row of input.data[name])if(!caseIds.has(row.case_id))throw new Error("Pilgrimage case reference is invalid in "+name+".");
+    for(const row of input.data.portal_requests)if(!portalIds.has(row.portal_customer_id))throw new Error("Portal customer reference is invalid in portal_requests.");
     if(total>5000)throw new Error("This backup exceeds the safe single-transaction restore limit of 5,000 records.");
     return {counts,branches:input.data.branches.length,users:input.data.users.length,totalRecords:total};
   };
