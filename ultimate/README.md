@@ -34,7 +34,7 @@ The first Owner is created through `POST /api/auth/bootstrap` with a setup token
 - Owner is always allowed; other roles use least-privilege permission rows.
 - Password hashes only; no raw passwords or tokens in audit logs.
 
-## Security notes
+## Foundation API\n- `POST /api/auth/bootstrap` — one-time first Owner setup.\n- `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`.\n- `POST /api/auth/change-password` — authenticated current-password check; new password minimum 12 characters.\n- `PUT /api/owner/permissions` — Owner-only updates for Manager, Accountant, Agent and Staff roles.\n- `GET /api/audit` — latest administrative audit records (Owner permission).\n- `GET /api/health` — non-sensitive readiness check.\n\nAll authenticated state-changing API calls require the session CSRF token in `x-csrf-token`.\n\n## Security notes
 - Authentication is private; there is no public signup.
 - Sessions are server-side, HTTP-only, SameSite Strict, and Secure in production.
 - Auth endpoints are rate-limited; request bodies are size-limited.
