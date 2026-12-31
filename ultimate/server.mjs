@@ -66,9 +66,12 @@ app.post('/api/auth/bootstrap', loginLimiter, async (req,res) => {
       audit({actorUserId:id,eventType:'owner.bootstrap',targetType:'user',targetId:id,branchId,details:{role:'owner'}});
     });
     create();
-    req.session.userId=id;
-    req.session.csrfToken=crypto.randomBytes(32).toString('hex');
-    res.status(201).json({user:safeUser(db.prepare('SELECT * FROM users WHERE id=?').get(id)),csrfToken:req.session.csrfToken});
+    req.session.regenerate(err => {
+      if (err) return res.status(500).json({error:'Could not create secure session'});
+      req.session.userId=id;
+      req.session.csrfToken=crypto.randomBytes(32).toString('hex');
+      res.status(201).json({user:safeUser(db.prepare('SELECT * FROM users WHERE id=?').get(id)),csrfToken:req.session.csrfToken});
+    });
   } catch (e) { if(e.message==='OWNER_EXISTS') return res.status(409).json({error:'Initial owner is already configured'}); throw e; }
 });
 
