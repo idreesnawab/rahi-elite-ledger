@@ -77,7 +77,7 @@ app.use('/api', (req,res,next) => {
   const originalJson = res.json.bind(res);
   res.json = body => {
     const status = res.statusCode;
-    if (status >= 200 && status < 500) db.prepare('UPDATE idempotency_records SET status_code=?,response_json=? WHERE actor_id=? AND idempotency_key=?').run(status,JSON.stringify(body),actor,key);
+    if (status >= 200 && status < 300) db.prepare('UPDATE idempotency_records SET status_code=?,response_json=? WHERE actor_id=? AND idempotency_key=?').run(status,JSON.stringify(body),actor,key);
     else db.prepare('DELETE FROM idempotency_records WHERE actor_id=? AND idempotency_key=?').run(actor,key);
     return originalJson(body);
   };
