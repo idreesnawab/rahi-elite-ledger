@@ -50,24 +50,7 @@ jobs:
         shell: bash
         run: |
           npm audit --json > npm-audit.json || true
-          node --input-type=commonjs -e "
-            const fs=require('fs');
-            const report=JSON.parse(fs.readFileSync('npm-audit.json','utf8'));
-            const v=report.metadata?.vulnerabilities || {};
-            const lines=[
-              '## Dependency security inventory',
-              '',
-              '| Severity | Findings |',
-              '|---|---:|',
-              ...['critical','high','moderate','low','info'].map(k=>'| '+k+' | '+(v[k]||0)+' |'),
-              '',
-              'Total: '+(v.total||0),
-              '',
-              'This inventory is not a security certification. Any critical/high finding blocks live launch until remediated and re-tested.'
-            ];
-            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,lines.join('\\n')+'\\n');
-            console.log('Dependency vulnerability counts:',JSON.stringify(v));\n            for (const [name,item] of Object.entries(report.vulnerabilities||{})) {\n              console.log('ADVISORY',JSON.stringify({name,severity:item.severity,range:item.range,fixAvailable:item.fixAvailable,via:item.via}));\n            }
-          "
+          node -e "const fs=require('fs'); const report=JSON.parse(fs.readFileSync('npm-audit.json','utf8')); const v=report.metadata?.vulnerabilities||{}; console.log('Dependency vulnerability counts:',JSON.stringify(v)); for (const [name,item] of Object.entries(report.vulnerabilities||{})) console.log('ADVISORY',JSON.stringify({name,severity:item.severity,range:item.range,fixAvailable:item.fixAvailable}));"
       - name: Upload dependency audit report
         if: always()
         uses: actions/upload-artifact@v4
