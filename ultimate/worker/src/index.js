@@ -20,7 +20,7 @@ const REQUIRED_COLUMNS = {
   umrah_hajj_travelers:["id","case_id","full_name","phone","passport_last4","created_at"],
   users:["id","full_name","email","password_hash","role","branch_id","is_active","must_change_password","last_login_at","created_at","updated_at","deleted_at"]
 };
-const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type":"application/json; charset=utf-8", "cache-control":"no-store, max-age=0", "x-content-type-options":"nosniff", "x-frame-options":"DENY", "referrer-policy":"no-referrer", "content-security-policy":"default-src 'none'; frame-ancestors 'none'" } });
+const json = (body, status = 200, extraHeaders = {}) => { const headers = new Headers({ "content-type":"application/json; charset=utf-8", "cache-control":"no-store, max-age=0", "x-content-type-options":"nosniff", "x-frame-options":"DENY", "referrer-policy":"no-referrer", "content-security-policy":"default-src 'none'; frame-ancestors 'none'" }); for (const [k,v] of Object.entries(extraHeaders || {})) headers.set(k,v); return new Response(JSON.stringify(body), { status, headers }); };
 export default { async fetch(request, env) {
   const url = new URL(request.url);
   if (request.method === "GET" && url.pathname === "/api/health") {
