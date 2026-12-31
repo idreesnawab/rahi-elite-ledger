@@ -46,6 +46,7 @@ function validate(input){
 }
 function saveSafetySnapshot(){
  fs.mkdirSync(backupDir,{recursive:true,mode:0o700});
+ fs.chmodSync(backupDir,0o700);
  const name='pre-restore-'+new Date().toISOString().replace(/[:.]/g,'-')+'-'+crypto.randomBytes(4).toString('hex')+'.json';
  const target=path.join(backupDir,name);
  fs.writeFileSync(target,JSON.stringify(snapshot()),{flag:'wx',mode:0o600});
@@ -53,14 +54,14 @@ function saveSafetySnapshot(){
 }
 router.get('/manifest',(_req,res)=>res.json({format:'RAHI-ELITE-ULTIMATE-BACKUP',schemaVersion,tables,counts:countRows(),branches:db.prepare('SELECT id,code,name,is_main FROM branches WHERE deleted_at IS NULL ORDER BY is_main DESC,name').all(),encryption:'Client-side AES-256-GCM; PBKDF2-SHA-256; 250,000 iterations'}));
 router.get('/export',(_req,res)=>{
+ audit({actorUserId:_req.user.id,eventType:'backup.exported',targetType:'backup',targetId:new Date().toISOString(),details:{scope:'all-branches'}});
  const backup=snapshot();
- audit({actorUserId:_req.user.id,eventType:'backup.exported',targetType:'backup',targetId:backup.createdAt,details:{counts:backup.counts,branches:backup.branchCount}});
  res.setHeader('Content-Disposition','attachment; filename="rahi-elite-backup.json"');
  res.json(backup);
 });
 router.get('/snapshots',(_req,res)=>{
  let items=[];
- try{fs.mkdirSync(backupDir,{recursive:true,mode:0o700});items=fs.readdirSync(backupDir).filter(n=>/^pre-restore-[a-zA-Z0-9T_-]+\.json$/.test(n)).map(name=>{const st=fs.statSync(path.join(backupDir,name));return {name,size:st.size,createdAt:st.mtime.toISOString()};}).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));}catch{}
+ try{fs.mkdirSync(backupDir,{recursive:true,mode:0o700});fs.chmodSync(backupDir,0o700);items=fs.readdirSync(backupDir).filter(n=>/^pre-restore-[a-zA-Z0-9T_-]+\.json$/.test(n)).map(name=>{const st=fs.statSync(path.join(backupDir,name));return {name,size:st.size,createdAt:st.mtime.toISOString()};}).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));}catch{}
  res.json({items});
 });
 router.get('/snapshots/:name',(req,res)=>{
