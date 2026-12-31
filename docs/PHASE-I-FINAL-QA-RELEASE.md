@@ -13,14 +13,14 @@ Date: 2026-12-30
 
 ## Automated validation
 
-The preview-guard code validation run `52819506420` completed successfully on revision `a4c3f8236fa0ee3c0fc7fe19aa45abe28e997844`:
+The latest release-candidate validation run `52819800226` completed successfully on revision `4f2c20ea8c44b5694e919b8d0ff0685e16a05b93`:
 - `syntax`: PASS
 - `backup-restore`: PASS
 - `migration`: PASS
 
 The migration job ran against an isolated PostgreSQL fixture, not the production Supabase database. It exercised the new CRM, hotel/transport, quotations/private documents, staff tasks and customer portal migrations with their SQL checks. The backup/restore job restored typed JSON backup data into an isolated test database and verified the records.
 
-The successful run also includes the final release-gate assertions for the branch-scoped Netlify preview, portal network-only boundary, no public self-registration and production deployment safety.
+The successful run also includes the final release-gate assertions for the branch-scoped Netlify preview, portal network-only boundary, no public self-registration and production deployment safety. The three jobs (`syntax`, `backup-restore`, `migration`) and all listed steps completed successfully.
 
 ## Production Supabase read-only audit
 
@@ -50,9 +50,9 @@ The connected production Supabase project was inspected without changing it:
 
 - The existing Netlify production site remains `https://rahieliteledger.netlify.app`.
 - Existing Netlify branch deployments inspected belong to `v11-development`, not this release-candidate branch.
-- A branch-scoped Netlify preview is deployed and ready: https://ultimate-release-candidate-2026-12-30--rahieliteledger.netlify.app/ . Latest deployment `6b3555ee4c0ecaea5eb1d32d` belongs to branch `ultimate-release-candidate-2026-12-30`; it uses a branch alias and is not the production site.
+- A branch-scoped Netlify preview is deployed and ready: https://ultimate-release-candidate-2026-12-30--rahieliteledger.netlify.app/ . Latest deployment `6b3555ee4c0ecaea5eb1d32d` belongs to branch `ultimate-release-candidate-2026-12-30`; it uses a branch alias and is not the production site. Netlify metadata shows that deployment was built from commit `c13259ebdb1dd852eca4966e091d3e31802d13f4`, not the latest tested candidate SHA, so it must not be treated as a current-code preview.
 - All non-production Netlify preview hosts now disable staff and customer sign-in. The preview is visual-only and cannot access production data through the app login flows.
-- Live browser QA was not started: the connected TinyFish browser-automation wallet returned insufficient funds (balance `-$0.16`). No browser session or live user journey was executed.
+- Live browser QA was not started: TinyFish browser automation returned insufficient funds (balance `-$0.16`), and Netlify Agent Runner is unavailable because the team has no remaining AI credits. No browser session or live user journey was executed. The available GitHub/Netlify connectors do not provide an alternate interactive browser session.
 - Because the preview and live browser checks are outstanding, the whole release is **not yet fully passed** even though automated CI passed.
 
 ## Release decision
@@ -63,7 +63,7 @@ Do not deploy the five feature migrations to production or publish the release c
 
 ## Remaining acceptance gates
 
-1. Generate the Netlify branch preview for `ultimate-release-candidate-2026-12-30` using the repository's isolated preview workflow.
+1. Regenerate and verify the Netlify branch preview from the exact latest candidate commit; the currently inspected preview is stale.
 2. Run rendered browser QA on desktop and a supported mobile viewport; exercise the safe signed-out journey and then authenticated workflows with dedicated test accounts.
 3. Run airplane-mode/reconnect tests, PDF/print and export/restore on actual devices.
 4. Test private document storage, role/branch isolation and customer portal access against a disposable Supabase test database and dedicated test Auth users.
