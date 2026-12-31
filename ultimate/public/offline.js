@@ -45,7 +45,9 @@
     if(syncing||!key||!navigator.onLine||!session?.actor||!session?.csrfToken)return;
     syncing=true;let completed=0;
     try{for(const [id,item] of await all()){
-      if(!id.startsWith('outbox:')||item.actor!==session.actor||item.state==='conflict'||item.state==='blocked')continue;
+      if(!id.startsWith('outbox:')||item.actor!==session.actor||item.state==='conflict')continue;
+      if(item.state==='blocked'&&item.lastError==='Sign in again or check permissions before syncing.'){item.state='pending';delete item.lastError;await put(id,item);}
+      if(item.state==='blocked')continue;
       try{
         const headers={...item.headers,'x-csrf-token':session.csrfToken,'Idempotency-Key':item.id};
         const response=await fetch(item.url,{method:item.method,credentials:'same-origin',headers,body:item.body||undefined});
