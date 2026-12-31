@@ -170,3 +170,16 @@ CREATE TABLE IF NOT EXISTS portal_requests (
 CREATE INDEX IF NOT EXISTS idx_portal_requests_status ON portal_requests(status,created_at);
 CREATE INDEX IF NOT EXISTS idx_portal_requests_customer ON portal_requests(portal_customer_id,created_at);
 INSERT OR IGNORE INTO schema_migrations(version) VALUES ('0007_customer_portal');
+
+
+CREATE TABLE IF NOT EXISTS idempotency_records (
+ actor_id TEXT NOT NULL,
+ idempotency_key TEXT NOT NULL,
+ request_hash TEXT NOT NULL,
+ status_code INTEGER,
+ response_json TEXT,
+ created_at TEXT NOT NULL DEFAULT(datetime('now')),
+ PRIMARY KEY(actor_id,idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS idx_idempotency_created ON idempotency_records(created_at);
+INSERT OR IGNORE INTO schema_migrations(version) VALUES ('0008_offline_sync');
