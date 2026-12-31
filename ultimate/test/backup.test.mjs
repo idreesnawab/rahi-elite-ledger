@@ -43,7 +43,7 @@ test('restore checks branch ownership and requires a valid active owner',()=>{
 test('safety snapshots use restricted file permissions and can be encrypted for download',()=>{
  assert.match(backup,/mode:0o700/);
  assert.match(backup,/mode:0o600/);
- assert.match(backup,/snapshots\/:name/);
+ assert.ok(backup.includes("router.get('/snapshots/:name'"));
  assert.match(ui,/encryptBackup/);
  assert.match(ui,/data-snapshot-download/);
 });
