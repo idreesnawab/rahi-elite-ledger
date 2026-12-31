@@ -199,5 +199,90 @@ export default { async fetch(request, env) {
     return json({error:"Document route not found"},404);
   }
 
+
+  // Umrah and Hajj case management, travelers, issued documents and group reports.
+  const uhStatuses=["pending","processing","confirmed","completed","cancelled","on_hold"];
+  const uhVisas=["pending","submitted","approved","rejected","issued","not_required"];
+  const uhCols=["service_type","booking_mode","group_name","customer_name","customer_phone","package_name","reference_no","departure_date","return_date","travelers_count","visa_status","booking_status","makkah_hotel","makkah_room","madinah_hotel","madinah_room","transport_details","ziyarat_details","airline","flight_details","currency","package_price","estimated_cost","notes"];
+  const uhMap=r=>({id:r.id,branchId:r.branch_id,serviceType:r.service_type,bookingMode:r.booking_mode,groupName:r.group_name,customerName:r.customer_name,customerPhone:r.customer_phone,packageName:r.package_name,referenceNo:r.reference_no,departureDate:r.departure_date,returnDate:r.return_date,travelersCount:r.travelers_count,visaStatus:r.visa_status,bookingStatus:r.booking_status,makkahHotel:r.makkah_hotel,makkahRoom:r.makkah_room,madinahHotel:r.madinah_hotel,madinahRoom:r.madinah_room,transportDetails:r.transport_details,ziyaratDetails:r.ziyarat_details,airline:r.airline,flightDetails:r.flight_details,currency:r.currency,packagePrice:r.package_price,estimatedCost:r.estimated_cost,profit:r.package_price-r.estimated_cost,notes:r.notes,createdAt:r.created_at});
+  if(url.pathname.startsWith("/api/umrah-hajj")){
+    const u=await currentUser();if(!u)return json({error:"Authentication required"},401);
+    const tail=url.pathname.slice("/api/umrah-hajj".length),read=await allowed(u,"bookings.read"),write=await allowed(u,"bookings.write");
+    const scoped= u.role==="owner"?"":" AND branch_id=?";
+    const scopeArgs=u.role==="owner"?[]:[u.branch_id];
+    if(request.method==="GET"&&tail==="/meta"){
+      if(!read)return json({error:"Permission denied"},403);
+      const rows=await env.DB.prepare("SELECT id,name FROM branches WHERE is_active=1 AND deleted_at IS NULL ORDER BY is_main DESC,name").all();
+      return json({statuses:uhStatuses,visaStatuses:uhVisas,canWrite:write,isOwner:u.role==="owner",branches:u.role==="owner"?(rows.results||[]):[]});
+    }
+    if(request.method==="GET"&&tail==="/reports/groups"){
+      if(!await allowed(u,"reports.read"))return json({error:"Permission denied"},403);
+      const rows=await env.DB.prepare("SELECT service_type,booking_mode,group_name,currency,COUNT(*) AS bookings,SUM(travelers_count) AS travelers,SUM(package_price) AS sales,SUM(estimated_cost) AS costs FROM umrah_hajj_cases WHERE deleted_at IS NULL"+scoped+" GROUP BY service_type,booking_mode,group_name,currency ORDER BY service_type,group_name").bind(...scopeArgs).all();
+      return json({items:(rows.results||[]).map(x=>({...x,profit:x.sales-x.costs}))});
+    }
+    if(request.method==="GET"&&tail===""){
+      if(!read)return json({error:"Permission denied"},403);
+      const type=url.searchParams.get("type"),status=url.searchParams.get("status"),q=(url.searchParams.get("q")||"").trim();
+      if((type&&!["umrah","hajj"].includes(type))||(status&&!uhStatuses.includes(status))||q.length>100)return json({error:"Invalid filters"},400);
+      let sql="SELECT * FROM umrah_hajj_cases WHERE deleted_at IS NULL"+scoped,args=[...scopeArgs];
+      if(type){sql+=" AND service_type=?";args.push(type);}if(status){sql+=" AND booking_status=?";args.push(status);}
+      if(q){sql+=" AND (customer_name LIKE ? OR customer_phone LIKE ? OR group_name LIKE ? OR reference_no LIKE ?)";const term="%"+q+"%";args.push(term,term,term,term);}
+      sql+=" ORDER BY departure_date,created_at DESC LIMIT 200";const rows=await env.DB.prepare(sql).bind(...args).all();return json({items:(rows.results||[]).map(uhMap)});
+    }
+    if(request.method==="POST"&&tail===""){
+      if(!write)return json({error:"Permission denied"},403);if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);
+      let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      const str=(x,max,def="")=>x===undefined?def:typeof x==="string"?x.trim():null;
+      const v={serviceType:b.serviceType,bookingMode:b.bookingMode??"individual",groupName:str(b.groupName,120),customerName:str(b.customerName,120),customerPhone:str(b.customerPhone,40),packageName:str(b.packageName,140),referenceNo:str(b.referenceNo,100),departureDate:b.departureDate??null,returnDate:b.returnDate??null,travelersCount:b.travelersCount??1,visaStatus:b.visaStatus??"pending",bookingStatus:b.bookingStatus??"pending",makkahHotel:str(b.makkahHotel,160),makkahRoom:str(b.makkahRoom,80),madinahHotel:str(b.madinahHotel,160),madinahRoom:str(b.madinahRoom,80),transportDetails:str(b.transportDetails,2000),ziyaratDetails:str(b.ziyaratDetails,2000),airline:str(b.airline,120),flightDetails:str(b.flightDetails,2000),currency:b.currency??"PKR",packagePrice:b.packagePrice??0,estimatedCost:b.estimatedCost??0,notes:str(b.notes,4000)};
+      const textLimits=[["groupName",120],["customerName",120],["customerPhone",40],["packageName",140],["referenceNo",100],["makkahHotel",160],["makkahRoom",80],["madinahHotel",160],["madinahRoom",80],["transportDetails",2000],["ziyaratDetails",2000],["airline",120],["flightDetails",2000],["notes",4000]];
+      const dateOk=x=>x===null||(typeof x==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(x));
+      if(!["umrah","hajj"].includes(v.serviceType)||!["individual","group"].includes(v.bookingMode)||!v.customerName||v.customerName.length<2||!v.packageName||v.packageName.length<2||textLimits.some(([k,m])=>v[k]===null||v[k].length>m)||!dateOk(v.departureDate)||!dateOk(v.returnDate)||(v.departureDate&&v.returnDate&&v.returnDate<v.departureDate)||!Number.isInteger(v.travelersCount)||v.travelersCount<1||v.travelersCount>500||!uhVisas.includes(v.visaStatus)||!uhStatuses.includes(v.bookingStatus)||!["PKR","SAR","USD"].includes(v.currency)||typeof v.packagePrice!=="number"||!Number.isFinite(v.packagePrice)||v.packagePrice<0||v.packagePrice>1e10||typeof v.estimatedCost!=="number"||!Number.isFinite(v.estimatedCost)||v.estimatedCost<0||v.estimatedCost>1e10||(v.bookingMode==="group"&&!v.groupName))return json({error:"Invalid Umrah/Hajj booking details"},400);
+      const branch=u.role==="owner"?(typeof b.branchId==="string"?b.branchId:u.branch_id):u.branch_id,active=await env.DB.prepare("SELECT id FROM branches WHERE id=? AND is_active=1 AND deleted_at IS NULL").bind(branch).first();if(!active)return json({error:"Select an active branch"},400);
+      const id=randomId(),vals=uhCols.map(c=>v[({service_type:"serviceType",booking_mode:"bookingMode",group_name:"groupName",customer_name:"customerName",customer_phone:"customerPhone",package_name:"packageName",reference_no:"referenceNo",departure_date:"departureDate",return_date:"returnDate",travelers_count:"travelersCount",visa_status:"visaStatus",booking_status:"bookingStatus",makkah_hotel:"makkahHotel",makkah_room:"makkahRoom",madinah_hotel:"madinahHotel",madinah_room:"madinahRoom",transport_details:"transportDetails",ziyarat_details:"ziyaratDetails",flight_details:"flightDetails",package_price:"packagePrice",estimated_cost:"estimatedCost"}[c]||c)]);
+      await env.DB.prepare("INSERT INTO umrah_hajj_cases(id,branch_id,"+uhCols.join(",")+",created_by,updated_by) VALUES("+Array(uhCols.length+4).fill("?").join(",")+")").bind(id,branch,...vals,u.id,u.id).run();
+      await auditEvent(u,"umrah_hajj.created","umrah_hajj_case",id,branch,{serviceType:v.serviceType,bookingMode:v.bookingMode,travelersCount:v.travelersCount});
+      return json({item:uhMap(await env.DB.prepare("SELECT * FROM umrah_hajj_cases WHERE id=?").bind(id).first())},201);
+    }
+    const cm=tail.match(/^\/([0-9a-f-]{36})(?:\/(travelers|documents))?$/i);
+    if(cm){
+      const id=cm[1],sub=cm[2]||"",sql="SELECT * FROM umrah_hajj_cases WHERE id=? AND deleted_at IS NULL"+scoped,caseRow=await env.DB.prepare(sql).bind(id,...scopeArgs).first();
+      if(!caseRow)return json({error:"Booking not found"},404);
+      if(sub==="travelers"){
+        if(request.method==="GET"){if(!read)return json({error:"Permission denied"},403);const rows=await env.DB.prepare("SELECT id,full_name,phone,passport_last4 FROM umrah_hajj_travelers WHERE case_id=? ORDER BY full_name").bind(id).all();return json({items:rows.results||[]});}
+        if(request.method==="POST"){
+          if(!write)return json({error:"Permission denied"},403);if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);
+          let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+          if(!Array.isArray(b.travelers)||b.travelers.length<1||b.travelers.length>500||b.travelers.length>caseRow.travelers_count||b.travelers.some(t=>!t||typeof t.fullName!=="string"||t.fullName.trim().length<2||t.fullName.length>120||typeof(t.phone??"")!=="string"||(t.phone??"").length>40||typeof(t.passportLast4!=="undefined"?t.passportLast4:"")!=="string"||!/^(\d{4})?$/.test(t.passportLast4??"")))return json({error:"Use names and optional last four passport digits only"},400);
+          const stmts=[env.DB.prepare("DELETE FROM umrah_hajj_travelers WHERE case_id=?").bind(id),...b.travelers.map(t=>env.DB.prepare("INSERT INTO umrah_hajj_travelers(id,case_id,full_name,phone,passport_last4) VALUES(?,?,?,?,?)").bind(randomId(),id,t.fullName.trim(),(t.phone??"").trim(),t.passportLast4??""))];
+          await env.DB.batch(stmts);await auditEvent(u,"umrah_hajj.travelers_updated","umrah_hajj_case",id,caseRow.branch_id,{count:b.travelers.length});return json({ok:true,count:b.travelers.length});
+        }
+      }
+      if(sub==="documents"){
+        if(request.method==="GET"){if(!read)return json({error:"Permission denied"},403);const rows=await env.DB.prepare("SELECT id,doc_type,document_no,amount,currency,notes,created_at FROM umrah_hajj_documents WHERE case_id=? ORDER BY created_at DESC").bind(id).all();return json({items:rows.results||[]});}
+        if(request.method==="POST"){
+          if(!write)return json({error:"Permission denied"},403);if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);
+          let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+          if(!b||!["invoice","receipt"].includes(b.docType)||typeof b.documentNo!=="string"||b.documentNo.trim().length<3||b.documentNo.trim().length>60||typeof b.amount!=="number"||!Number.isFinite(b.amount)||b.amount<0||b.amount>1e10||!["PKR","SAR","USD"].includes(b.currency)||typeof(b.notes??"")!=="string"||(b.notes??"").length>500)return json({error:"Invalid invoice or receipt"},400);
+          const docId=randomId();try{await env.DB.prepare("INSERT INTO umrah_hajj_documents(id,case_id,doc_type,document_no,amount,currency,notes,issued_by) VALUES(?,?,?,?,?,?,?,?)").bind(docId,id,b.docType,b.documentNo.trim(),b.amount,b.currency,b.notes??"",u.id).run();}catch{return json({error:"Document number already exists"},409);}
+          await auditEvent(u,"umrah_hajj.document_issued","umrah_hajj_document",docId,caseRow.branch_id,{docType:b.docType,amount:b.amount,currency:b.currency});return json({document:{id:docId,caseId:id,docType:b.docType,documentNo:b.documentNo.trim(),amount:b.amount,currency:b.currency,notes:b.notes??""}},201);
+        }
+      }
+      if(!sub&&request.method==="PATCH"){
+        if(!write)return json({error:"Permission denied"},403);if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);
+        let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+        const map={bookingStatus:"booking_status",visaStatus:"visa_status",makkahHotel:"makkah_hotel",makkahRoom:"makkah_room",madinahHotel:"madinah_hotel",madinahRoom:"madinah_room",transportDetails:"transport_details",ziyaratDetails:"ziyarat_details",airline:"airline",flightDetails:"flight_details",notes:"notes"};
+        if(!b||typeof b!=="object"||Array.isArray(b)||!Object.keys(b).length||Object.keys(b).some(k=>!map[k]))return json({error:"Invalid update"},400);
+        for(const [k,v] of Object.entries(b))if(typeof v!=="string"||v.length>4000||(k==="bookingStatus"&&!uhStatuses.includes(v))||(k==="visaStatus"&&!uhVisas.includes(v))||(k==="makkahHotel"&&v.length>160)||(k==="makkahRoom"&&v.length>80)||(k==="madinahHotel"&&v.length>160)||(k==="madinahRoom"&&v.length>80))return json({error:"Invalid field value"},400);
+        const sets=Object.keys(b).map(k=>map[k]+"=?"),vals=Object.keys(b).map(k=>b[k]);await env.DB.prepare("UPDATE umrah_hajj_cases SET "+sets.join(",")+",updated_by=?,updated_at=datetime('now') WHERE id=?").bind(...vals,u.id,id).run();
+        await auditEvent(u,"umrah_hajj.updated","umrah_hajj_case",id,caseRow.branch_id,{fields:Object.keys(b)});return json({item:uhMap(await env.DB.prepare("SELECT * FROM umrah_hajj_cases WHERE id=?").bind(id).first())});
+      }
+      if(!sub&&request.method==="DELETE"){
+        if(!write)return json({error:"Permission denied"},403);if(!csrfValid(await getSession()))return json({error:"Invalid request token"},403);
+        await env.DB.prepare("UPDATE umrah_hajj_cases SET deleted_at=datetime('now'),updated_by=?,updated_at=datetime('now') WHERE id=?").bind(u.id,id).run();await auditEvent(u,"umrah_hajj.archived","umrah_hajj_case",id,caseRow.branch_id);return json({ok:true});
+      }
+    }
+    return json({error:"Umrah/Hajj route not found"},404);
+  }
+
   return json({error:"Route not migrated yet"},404);
 } };
