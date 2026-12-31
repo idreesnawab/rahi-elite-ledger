@@ -31,11 +31,11 @@ const downloadSource = extractFunction(html, 'async function downloadBackup()');
 
 function makePayload(role = 'owner') {
   const names = role === 'staff'
-    ? ['customers', 'bookings', 'umrah_groups', 'umrah_cases', 'umrah_pilgrims', 'umrah_arrangements', 'tickets', 'visas']
+    ? ['customers', 'bookings', 'umrah_groups', 'umrah_cases', 'umrah_pilgrims', 'umrah_arrangements', 'tickets', 'visas', 'travel_quotes', 'agency_documents', 'service_operations', 'crm_leads', 'crm_followups']
     : ['currency_exchange_rates', 'customers', 'suppliers', 'bookings', 'umrah_groups', 'invoices',
-       'umrah_cases', 'umrah_pilgrims', 'umrah_arrangements', 'tickets', 'visas', 'cashbook_transfers',
-       'transactions', 'customer_payments', 'supplier_bills', 'supplier_payments',
-       'vouchers', 'customer_refunds', 'branch_transfers'];
+       'umrah_cases', 'umrah_pilgrims', 'umrah_arrangements', 'tickets', 'visas', 'travel_quotes', 'agency_documents', 'service_operations', 'crm_leads', 'crm_followups', 'cashbook_transfers',
+       'transactions', 'customer_payments', 'supplier_bills', 'supplier_payments', 'staff_tasks',
+       'vouchers', 'customer_refunds', 'staff_task_activity', 'branch_transfers'];
   const tables = Object.fromEntries(names.map(name => [name, [{ id: 'fixture-' + name }]]));
   return { branch_id: 'branch-A', branch_name: 'CI branch', tables, integrity: { checksum_sha256: 'fixture-checksum' } };
 }
@@ -325,17 +325,17 @@ async function runOfflineBackupChecks(cacheComplete = true) {
   await runOfflineBackupChecks(false);
   console.log('Offline backup runtime checks passed: complete local snapshot, branch-isolated outbox, cross-branch exclusion and incomplete-cache refusal.');
   const recovery = await runInterruptedRestoreRecovery();
-  assert.equal(recovery.recoveredTables, 19);
-  assert.equal(recovery.recoveredRows, 19);
+  assert.equal(recovery.recoveredTables, 26);
+  assert.equal(recovery.recoveredRows, 26);
   console.log('Interrupted restore recovery passed: '+recovery.firstPassRows+' partial writes safely retried; '+recovery.recoveredRows+' records recovered across '+recovery.recoveredTables+' tables without duplicate IDs.');
   const roundtrip = await runRestoreThenBackupComparison();
-  assert.equal(roundtrip.tableCount, 19);
-  assert.equal(roundtrip.recordCount, 19);
+  assert.equal(roundtrip.tableCount, 26);
+  assert.equal(roundtrip.recordCount, 26);
   console.log('Restore → fresh backup → table-by-table comparison passed for '+roundtrip.recordCount+' fixture records across '+roundtrip.tableCount+' tables.');
   const complete = await runRestore();
   const expectedUpserts = ['currency_exchange_rates','customers','suppliers','bookings','umrah_groups','invoices',
-    'umrah_cases','umrah_pilgrims','umrah_arrangements','tickets','visas','cashbook_transfers',
-    'transactions','customer_payments','supplier_bills','supplier_payments'];
+    'umrah_cases','umrah_pilgrims','umrah_arrangements','tickets','visas','travel_quotes','agency_documents','service_operations','crm_leads','crm_followups','cashbook_transfers',
+    'transactions','customer_payments','supplier_bills','supplier_payments','staff_tasks','staff_task_activity'];
   assert.deepEqual(complete.calls.filter(x => x.kind === 'upsert').map(x => x.table), expectedUpserts);
   assert.deepEqual(complete.calls.filter(x => x.kind === 'rpc').map(x => x.name), [
     'restore_v11_branch_transfer_record','restore_v11_voucher_record','restore_customer_refund_record'
@@ -367,7 +367,7 @@ async function runOfflineBackupChecks(cacheComplete = true) {
 
   const staff = await runRestore({ role: 'staff', payload: makePayload('staff') });
   assert.deepEqual(staff.calls.filter(x => x.kind === 'upsert').map(x => x.table),
-    ['customers','bookings','umrah_groups','umrah_cases','umrah_pilgrims','umrah_arrangements','tickets','visas']);
+    ['customers','bookings','umrah_groups','umrah_cases','umrah_pilgrims','umrah_arrangements','tickets','visas','travel_quotes','agency_documents','service_operations','crm_leads','crm_followups']);
   assert.equal(staff.calls.some(x => x.kind === 'rpc'), false);
 
   console.log('Backup restore runtime roundtrip checks passed: owner full restore, first-error stops, permission preflight, no-delete behavior, and staff scope.');

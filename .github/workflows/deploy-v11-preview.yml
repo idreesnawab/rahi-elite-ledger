@@ -1,13 +1,16 @@
-name: Deploy V11 development preview (never production)
+name: Deploy RAHI ELITE isolated branch preview (never production)
 
 on:
   push:
     branches:
       - v11-development
+      - ultimate-release-candidate-2026-12-30
     paths:
       - "index.html"
       - "offline-db.js"
       - "service-worker.js"
+      - "modules/**"
+      - "customer-portal.html"
       - "rahi-elite-logo*"
       - "_headers"
       - ".github/workflows/deploy-v11-preview.yml"
@@ -17,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: rahi-v11-development-preview
+  group: rahi-branch-preview-${{ github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -33,34 +36,25 @@ jobs:
             exit 1
           fi
 
-      - name: Checkout development branch only
+      - name: Checkout the triggering development branch only
         uses: actions/checkout@v4
         with:
-          ref: v11-development
+          ref: ${{ github.ref_name }}
 
-      - name: Prepare minimal static preview
+      - name: Prepare complete static preview
         run: |
           mkdir -p dist
-          cp index.html offline-db.js service-worker.js dist/
+          cp index.html offline-db.js service-worker.js customer-portal.html dist/
+          cp -R modules dist/modules
           cp rahi-elite-logo* dist/ 2>/dev/null || true
           cp _headers dist/
 
-      - name: Publish isolated Netlify draft preview
+      - name: Publish isolated Netlify draft preview (never production)
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
         run: |
           npx --yes netlify-cli@latest deploy \
             --dir=dist \
             --site=a17e6d34-2cbc-4b36-a286-fae428b44416 \
-            --alias=v11-development \
-            --message="RAHI ELITE V11 development preview ${GITHUB_SHA}"
-
-# Retry deployment after repository secret setup.
-
-# Trigger preview deployment for the login responsiveness fix.
-
-# Redeploy the latest mobile passphrase dialog fix.
-
-# Redeploy after dashboard notification visibility cleanup.
-
-# Trigger preview deployment after nonessential UI label cleanup.
+            --alias="${GITHUB_REF_NAME}" \
+            --message="RAHI ELITE isolated preview ${GITHUB_SHA} (${GITHUB_REF_NAME})"

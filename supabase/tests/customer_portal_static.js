@@ -1,0 +1,31 @@
+'use strict';
+const fs=require('node:fs'),assert=require('node:assert/strict');
+const migration=fs.readFileSync('supabase/migrations/20261230250000_customer_portal_access.sql','utf8');
+const portal=fs.readFileSync('customer-portal.html','utf8');
+const helper=fs.readFileSync('modules/customer-communications.js','utf8');
+const index=fs.readFileSync('index.html','utf8');
+const worker=fs.readFileSync('service-worker.js','utf8');
+assert.match(migration,/alter table public\.customer_portal_access enable row level security/i);
+assert.match(migration,/revoke all on public\.customer_portal_access from public,anon/i);
+assert.match(migration,/unique\(auth_user_id\)/i);
+assert.match(migration,/where auth_user_id=v_uid and is_active=true/i);
+assert.match(migration,/security definer/i);
+assert.match(migration,/set search_path=public,pg_temp/i);
+assert.match(migration,/revoke all on function public\.customer_portal_snapshot\(\) from public,anon/i);
+assert.match(migration,/grant execute on function public\.customer_portal_snapshot\(\) to authenticated/i);
+for(const unsafe of ['passport','pnr','supplier_cost','airline_cost','commission_amount','staff_task_activity','crm_leads','agency_documents','notes']){
+ assert.doesNotMatch(migration,new RegExp("'"+unsafe+"'","i"),'Portal projection must not expose '+unsafe);
+}
+for(const required of ['customer_portal_snapshot','bookings','invoices','tickets','visas'])assert.ok(portal.includes(required),'Portal missing '+required);
+assert.match(portal,/signInWithPassword/);
+assert.match(portal,/customer_portal_snapshot/);
+assert.doesNotMatch(portal,/signUp\s*\(/i,'Public customer self-registration must not be exposed');
+assert.match(helper,/https:\/\/wa\.me\//);
+assert.match(helper,/encodeURIComponent\(msg\)/);
+assert.match(helper,/customer_portal_access/);
+assert.match(helper,/is_active:false/);
+assert.match(index,/WhatsApp Message Helper/);
+assert.match(index,/Customer Portal Access/);
+assert.match(worker,/customer-communications\.js/);
+assert.match(worker,/url\.pathname\.endsWith\('\/customer-portal\.html'\)/);
+console.log('Phase H static security checks passed: authenticated portal, allowlisted data, RLS mapping, manual WhatsApp only, and portal excluded from offline navigation cache.');

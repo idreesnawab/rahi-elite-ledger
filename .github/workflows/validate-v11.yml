@@ -8,9 +8,13 @@ on:
       - v11-development
       - v11-final-audit-fixes-2026-12-26
       - uat/final-acceptance-2026-12-26
+      - ultimate-development-2026-12-30
+      - ultimate-release-candidate-2026-12-30
   pull_request:
     branches:
       - v11-development
+      - ultimate-development-2026-12-30
+      - ultimate-release-candidate-2026-12-30
 
 jobs:
   syntax:
@@ -24,8 +28,10 @@ jobs:
         run: |
           node -e "const fs=require('fs');const html=fs.readFileSync('index.html','utf8');const match=html.match(/<script>([\\s\\S]*?)<\\/script>\\s*<\\/body>/i);if(!match)throw new Error('Inline application script not found');fs.writeFileSync('/tmp/rahi-app.js',match[1]);"
           node --check /tmp/rahi-app.js
+      - name: Check modular framework syntax and runtime contracts
+        run: node --check modules/module-registry.js && node --check modules/shared-services.js && node --check modules/document-center.js && node --check modules/staff-tasks.js && node --check modules/customer-communications.js && node supabase/tests/customer_portal_static.js && node supabase/tests/module_framework_runtime.js && node supabase/tests/quotation_documents_static.js && node supabase/tests/staff_tasks_static.js && node supabase/tests/crm_runtime_static.js && node supabase/tests/booking_service_operations_static.js
       - name: Check offline data layer syntax and safeguards
-        run: npm install --no-save fake-indexeddb@6 && node --check offline-db.js && node supabase/tests/offline_db_static.js && node supabase/tests/offline_db_runtime.js && node supabase/tests/offline_sync_runtime.js
+        run: npm install --no-save fake-indexeddb@6 && node --check offline-db.js && node supabase/tests/offline_db_static.js && node supabase/tests/offline_db_runtime.js && node supabase/tests/offline_sync_runtime.js && node supabase/tests/offline_coverage_static.js
       - name: Verify role-aware backup restore safeguards
         run: node supabase/tests/backup_restore_static.js
       - name: Exercise full backup restore runtime flow with isolated Supabase client mocks
@@ -34,6 +40,8 @@ jobs:
         run: node supabase/tests/reports_static.js
       - name: Verify multi-currency dashboard, rates, conversion and backup
         run: node supabase/tests/multi_currency_static.js && node supabase/tests/umrah_management_static.js && node supabase/tests/backup_restore_static.js
+      - name: Verify Phase I release safety gates
+        run: node supabase/tests/phase_i_release_gate_static.js
 
   migration:
     runs-on: ubuntu-latest
@@ -159,6 +167,24 @@ jobs:
 
       - name: Apply server idempotency for offline transfers and verify replay safety
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261229122333_v11_offline_transfer_idempotency.sql && psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/offline_transfer_idempotency.sql
+
+      - name: Apply booking-linked hotel and transport operations
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261230230000_booking_service_operations.sql && psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/booking_service_operations.sql
+
+      - name: Apply branch-scoped CRM enquiries and follow-ups
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261230220000_crm_enquiries_followups.sql && psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/crm_enquiries_followups.sql
+
+      - name: Prepare isolated Supabase Storage schema fixture
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/fixtures/storage_schema.sql
+
+      - name: Apply quotations and private document centre
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261230233000_quotations_private_documents.sql && psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/quotations_private_documents.sql
+
+      - name: Apply branch-scoped staff tasks and activity audit
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261230240000_staff_tasks_owner_dashboard.sql && psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/staff_tasks_owner_dashboard.sql
+
+      - name: Apply secure customer portal access and verify allowlisted projection
+        run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261230250000_customer_portal_access.sql && psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/customer_portal_access.sql
 
       - name: Final public schema security gate
         run: psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f supabase/tests/security_final_audit.sql
