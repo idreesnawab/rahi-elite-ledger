@@ -64,8 +64,8 @@ CREATE TABLE IF NOT EXISTS app_settings (
 CREATE TABLE IF NOT EXISTS sessions (
   sid TEXT PRIMARY KEY,
   sess TEXT NOT NULL,
-  expire INTEGER NOT NULL
+  expired INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_sessions_expire ON sessions(expire);
+CREATE INDEX IF NOT EXISTS idx_sessions_expire ON sessions(expired);
 
 INSERT OR IGNORE INTO schema_migrations(version) VALUES ('0001_foundation');
