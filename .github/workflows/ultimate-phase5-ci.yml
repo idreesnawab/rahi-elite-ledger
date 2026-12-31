@@ -1,16 +1,16 @@
-name: Ultimate Phase 5 CI
+name: Ultimate Phase 6 CI
 on:
   push:
     branches:
-      - ultimate-system-phase5-documents
+      - ultimate-system-phase6-staff-branches
   pull_request:
     branches:
-      - ultimate-system-phase4-umrah-hajj
+      - ultimate-system-phase5-documents
     paths:
       - 'ultimate/**'
       - '.github/workflows/ultimate-phase5-ci.yml'
 jobs:
-  phase5:
+  phase6:
     runs-on: ubuntu-latest
     defaults:
       run:
