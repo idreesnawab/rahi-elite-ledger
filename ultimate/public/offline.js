@@ -23,7 +23,9 @@
     else{key=await derive(pin,new Uint8Array(meta.salt));try{const check=await crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(meta.iv)},key,meta.cipher);if(dec.decode(check)!=='RAHI-OFFLINE-OK')throw new Error();}catch{key=null;throw new Error('Incorrect offline passphrase.');}}
     render();return true;
   }
-  function setSession(value){session=value||null;if(session?.csrfToken)sync().catch(()=>{});render();}
+  function setSession(value){session=value||null;if(session?.user&&key)put('offline:session',session.user).catch(()=>{});if(session?.csrfToken)sync().catch(()=>{});render();}
+  async function getOfflineUser(){if(!key)return null;return await get('offline:session');}
+  async function clearOfflineSession(){session=null;if(key)await remove('offline:session');render();}
   function banner(){let el=document.getElementById('offlineStatus');if(!el){el=document.createElement('aside');el.id='offlineStatus';el.setAttribute('role','status');el.style.cssText='position:sticky;top:0;z-index:9999;padding:9px 14px;background:#10233f;color:#fff;font:13px system-ui;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap';document.body.prepend(el);}return el;}
   async function render(){const el=banner();let count=0,blocked=0;if(key){for(const [id,v] of await all()){if(id.startsWith('outbox:')){count++;if(v.state==='conflict'||v.state==='blocked')blocked++;}}}const online=navigator.onLine;el.innerHTML='<strong>'+(online?'ONLINE':'OFFLINE')+'</strong><span>'+(key?'Encrypted device storage unlocked':'Offline storage locked')+'</span><span>'+count+' pending · '+blocked+' need review</span><button id="offlineSync" type="button" style="border:1px solid #d6b46a;background:transparent;color:#fff;border-radius:6px;padding:5px 10px" '+(!online||!session||!count?'disabled':'')+'>Sync now</button>';document.getElementById('offlineSync')?.addEventListener('click',()=>sync(true));}
   async function cacheResponse(url,response){if(!key||!response.ok)return;const type=response.headers.get('content-type')||'';if(!type.includes('application/json'))return;try{await put('cache:'+url,{status:response.status,body:await response.clone().text(),savedAt:Date.now()});}catch{}}
@@ -59,15 +61,8 @@
     }}finally{syncing=false;await render();}
     if(manual)alert(completed+' queued change(s) synchronized. Conflicts and rejected changes remain in the queue for review.');
   }
-  window.RahiOffline={unlock,setSession,fetch:fetchRequest,sync,render};
+  window.RahiOffline={unlock,setSession,getOfflineUser,clearOfflineSession,fetch:fetchRequest,sync,render};
   window.addEventListener('online',()=>sync().catch(()=>{}));window.addEventListener('offline',render);
-  // Prevent stale service-worker caches from masking the live app shell on mobile.
-  if('serviceWorker'in navigator)window.addEventListener('load',async()=>{
-    try{
-      const registrations=await navigator.serviceWorker.getRegistrations();
-      await Promise.all(registrations.map(reg=>reg.unregister()));
-      if('caches'in window){const names=await caches.keys();await Promise.all(names.map(name=>caches.delete(name)));}
-    }catch{}
-  });
+  // Keep the versioned service-worker shell cache; encrypted business data stays in IndexedDB.
   document.addEventListener('DOMContentLoaded',render);
 })();
