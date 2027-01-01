@@ -61,6 +61,13 @@
   }
   window.RahiOffline={unlock,setSession,fetch:fetchRequest,sync,render};
   window.addEventListener('online',()=>sync().catch(()=>{}));window.addEventListener('offline',render);
-  if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
+  // Prevent stale service-worker caches from masking the live app shell on mobile.
+  if('serviceWorker'in navigator)window.addEventListener('load',async()=>{
+    try{
+      const registrations=await navigator.serviceWorker.getRegistrations();
+      await Promise.all(registrations.map(reg=>reg.unregister()));
+      if('caches'in window){const names=await caches.keys();await Promise.all(names.map(name=>caches.delete(name)));}
+    }catch{}
+  });
   document.addEventListener('DOMContentLoaded',render);
 })();
