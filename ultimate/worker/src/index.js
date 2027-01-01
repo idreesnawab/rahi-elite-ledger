@@ -564,6 +564,7 @@ export default { async fetch(request, env) {
     // Serve the canonical application shell at the root. The old standalone login
     // page bypassed the app's real login controller and caused inconsistent behavior.
     let path=url.pathname;
+    if(path==="/secure-owner-login-20270101-v3"||path==="/secure-owner-login-20270101-v3/")path="/index.html";
     if(path==="/"||path==="/owner-login-20270101")path="/index.html";
     if(path==="/portal"||path==="/portal/")path="/portal.html";
     const body=staticFiles[path];
