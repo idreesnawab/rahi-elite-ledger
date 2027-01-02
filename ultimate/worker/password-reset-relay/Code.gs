@@ -10,22 +10,24 @@ function doPost(e) {
     const body = JSON.parse((e && e.postData && e.postData.contents) || "{}");
     const expected = PropertiesService.getScriptProperties().getProperty("RELAY_SECRET");
     if (!expected || typeof body.secret !== "string" || !constantTimeEqual_(body.secret, expected)) {
+      Logger.log("relay rejected: unauthorized (missing or mismatched secret)");
       return output_({ ok: false, error: "unauthorized" });
     }
     if (body.action !== "send_owner_reset_code" ||
         String(body.to || "").toLowerCase() !== OWNER_EMAIL ||
         !/^\d{6}$/.test(String(body.code || ""))) {
+      Logger.log("relay rejected: invalid_request");
       return output_({ ok: false, error: "invalid_request" });
     }
 
     const lock = LockService.getScriptLock();
-    if (!lock.tryLock(5000)) return output_({ ok: false, error: "busy" });
+    if (!lock.tryLock(5000)) { Logger.log("relay rejected: lock busy"); return output_({ ok: false, error: "busy" }); }
     try {
       const props = PropertiesService.getScriptProperties();
       const now = Date.now();
       const last = Number(props.getProperty("LAST_SENT_AT") || "0");
-      if (now - last < 60000) return output_({ ok: false, error: "rate_limited" });
-      if (MailApp.getRemainingDailyQuota() < 1) return output_({ ok: false, error: "quota_exhausted" });
+      if (now - last < 60000) { Logger.log("relay rejected: rate_limited"); return output_({ ok: false, error: "rate_limited" }); }
+      if (MailApp.getRemainingDailyQuota() < 1) { Logger.log("relay rejected: quota_exhausted"); return output_({ ok: false, error: "quota_exhausted" }); }
       MailApp.sendEmail({
         to: OWNER_EMAIL,
         subject: "RAHI ELITE — Password reset verification code",
@@ -39,7 +41,8 @@ function doPost(e) {
     }
     return output_({ ok: true });
   } catch (err) {
-    // Do not log request data, secrets, or verification codes.
+    // Log only the exception message; never log request data, secrets, or verification codes.
+    Logger.log("relay send_failed: " + String(err && err.message ? err.message : err));
     return output_({ ok: false, error: "send_failed" });
   }
 }
