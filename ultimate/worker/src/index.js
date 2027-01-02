@@ -51,8 +51,22 @@ export default { async fetch(request, env) {
   const csrfValid = s => Boolean(s?.data?.csrfToken)&&safeEq(request.headers.get("x-csrf-token")||"",s.data.csrfToken);
   const rateAllowed = async email => { const now=Date.now(), raw=await crypto.subtle.digest("SHA-256",enc.encode(String(email).toLowerCase())), subject=b64(raw); const old=await env.DB.prepare("SELECT window_started_at,attempts,locked_until FROM auth_attempts WHERE scope='login' AND subject_hash=?").bind(subject).first(); if(old&&Number(old.locked_until)>now)return false; const same=old&&now-Number(old.window_started_at)<900000, start=same?Number(old.window_started_at):now, attempts=same?Number(old.attempts)+1:1, locked=attempts>8?now+900000:0; await env.DB.prepare("INSERT INTO auth_attempts(scope,subject_hash,window_started_at,attempts,locked_until,updated_at) VALUES('login',?,?,?,?,?) ON CONFLICT(scope,subject_hash) DO UPDATE SET window_started_at=excluded.window_started_at,attempts=excluded.attempts,locked_until=excluded.locked_until,updated_at=excluded.updated_at").bind(subject,start,attempts,locked,now).run(); return !locked; };
   const randomId = () => crypto.randomUUID();
-  const hash = async p => { const salt=crypto.getRandomValues(new Uint8Array(16)); const k=await crypto.subtle.importKey("raw",enc.encode(p),"PBKDF2",false,["deriveBits"]); const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt,iterations:310000},k,256); return "pbkdf2-sha256$310000$"+b64(salt)+"$"+b64(bits); };
-  const verify = async (p,v) => { const a=String(v||"").split("$"); if(a.length!==4||a[0]!=="pbkdf2-sha256"||a[1]!=="310000")return false; const salt=Uint8Array.from(atob(a[2].replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-a[2].length%4)%4)),x=>x.charCodeAt(0)); const k=await crypto.subtle.importKey("raw",enc.encode(p),"PBKDF2",false,["deriveBits"]); const bits=await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt,iterations:310000},k,256); return safeEq(b64(bits),a[3]); };
+  // Cloudflare Workers caps WebCrypto PBKDF2 deriveBits at 100,000 iterations.
+  // Keep the established 310,000-iteration hash format and calculate PBKDF2
+  // with the WebCrypto HMAC primitive so existing Owner passwords remain valid.
+  const pbkdf2Sha256 = async (password,salt,iterations=310000) => {
+    const key=await crypto.subtle.importKey("raw",enc.encode(password),{name:"HMAC",hash:"SHA-256"},false,["sign"]);
+    const block=new Uint8Array(salt.length+4); block.set(salt); block.set([0,0,0,1],salt.length);
+    let u=new Uint8Array(await crypto.subtle.sign("HMAC",key,block));
+    const out=u.slice();
+    for(let i=1;i<iterations;i++){
+      u=new Uint8Array(await crypto.subtle.sign("HMAC",key,u));
+      for(let j=0;j<out.length;j++)out[j]^=u[j];
+    }
+    return out;
+  };
+  const hash = async p => { const salt=crypto.getRandomValues(new Uint8Array(16)); const bits=await pbkdf2Sha256(p,salt); return "pbkdf2-sha256$310000$"+b64(salt)+"$"+b64(bits); };
+  const verify = async (p,v) => { const a=String(v||"").split("$"); if(a.length!==4||a[0]!=="pbkdf2-sha256"||a[1]!=="310000")return false; const salt=Uint8Array.from(atob(a[2].replace(/-/g,"+").replace(/_/g,"/")+"=".repeat((4-a[2].length%4)%4)),x=>x.charCodeAt(0)); const bits=await pbkdf2Sha256(p,salt,310000); return safeEq(b64(bits),a[3]); };
   if(request.method==="GET"&&url.pathname==="/api/auth/csrf"){ try{if(!env.SESSION_SECRET)return json({error:"Session signing secret is not configured"},503); let s=await getSession(); if(!s)s={sid:randomId(),data:{}}; s.data.csrfToken ||= b64(crypto.getRandomValues(new Uint8Array(32))); const exp=await putSession(s.sid,s.data); return json({csrfToken:s.data.csrfToken},200,{"set-cookie":await hmac(env.SESSION_SECRET,s.sid).then(sig=>sidCookie(s.sid,sig,exp))});}catch(e){return json({error:"CSRF initialization failed",detail:String(e?.message||e)},500);} }
   if(request.method==="GET"&&url.pathname==="/api/auth/me"){ const s=await getSession(); if(!s?.data?.userId)return json({error:"Authentication required"},401); const u=await env.DB.prepare("SELECT id,full_name,email,role,branch_id,must_change_password FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL").bind(s.data.userId).first(); if(!u)return json({error:"Authentication required"},401); return json({user:{id:u.id,fullName:u.full_name,email:u.email,role:u.role,branchId:u.branch_id,mustChangePassword:Boolean(u.must_change_password)},csrfToken:s.data.csrfToken}); }
   if(request.method==="POST"&&url.pathname==="/api/auth/logout"){ const s=await getSession(); if(!s?.data?.userId)return json({error:"Authentication required"},401); if(!csrfValid(s))return json({error:"Invalid request token"},403); await env.DB.prepare("DELETE FROM sessions WHERE sid=?").bind(s.sid).run(); return json({ok:true},200,{"set-cookie":"rahi.sid=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0"}); }
