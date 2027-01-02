@@ -88,9 +88,21 @@ export default { async fetch(request, env) {
       const rnd=crypto.getRandomValues(new Uint32Array(1))[0], code=String(rnd%1000000).padStart(6,"0");
       const codeHash=await hmac(env.SESSION_SECRET,email+":"+code);
       await env.DB.prepare("INSERT INTO owner_password_resets(email_hash,code_hash,expires_at,attempts,last_sent_at,updated_at) VALUES(?,?,?,0,?,?) ON CONFLICT(email_hash) DO UPDATE SET code_hash=excluded.code_hash,expires_at=excluded.expires_at,attempts=0,last_sent_at=excluded.last_sent_at,updated_at=excluded.updated_at").bind(emailHash,codeHash,now+600000,now,now).run();
-      const sent=await fetch(env.PASSWORD_RESET_RELAY_URL,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"send_owner_reset_code",to:email,code,secret:env.PASSWORD_RESET_RELAY_SECRET})});
-      const result=await sent.json().catch(()=>({}));
-      if(!sent.ok||result.ok!==true){await env.DB.prepare("DELETE FROM owner_password_resets WHERE email_hash=?").bind(emailHash).run();return json({error:"Could not send verification email. Please try again later."},502);}
+      const sent=await fetch(env.PASSWORD_RESET_RELAY_URL,{method:"POST",redirect:"manual",headers:{"content-type":"application/json"},body:JSON.stringify({action:"send_owner_reset_code",to:email,code,secret:env.PASSWORD_RESET_RELAY_SECRET})});
+      // Apps Script ContentService redirects POST responses to a one-time googleusercontent URL.
+      // Fetch that URL with GET so the JSON result is read instead of silently replaying as GET on /exec.
+      let relayResponse=sent;
+      if(sent.status>=300&&sent.status<400){
+        const redirectUrl=sent.headers.get("location");
+        if(!redirectUrl)throw new Error("mail relay redirect did not include a location");
+        relayResponse=await fetch(redirectUrl,{method:"GET",redirect:"follow"});
+      }
+      const result=await relayResponse.json().catch(()=>({}));
+      if(!relayResponse.ok||result.ok!==true){
+        console.error("owner mail relay rejected request",relayResponse.status,String(result.error||"invalid_relay_response"));
+        await env.DB.prepare("DELETE FROM owner_password_resets WHERE email_hash=?").bind(emailHash).run();
+        return json({error:"Could not send verification email. Please try again later."},502);
+      }
       return json({ok:true,message:"Verification code sent to the Owner email. It expires in 10 minutes."});
     }catch(e){console.error("owner password reset request failed",String(e?.message||e));return json({error:"Password reset request failed"},500);}
   }
