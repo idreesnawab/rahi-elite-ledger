@@ -71,6 +71,52 @@ export default { async fetch(request, env) {
   if(request.method==="GET"&&url.pathname==="/api/auth/me"){ const s=await getSession(); if(!s?.data?.userId)return json({error:"Authentication required"},401); const u=await env.DB.prepare("SELECT id,full_name,email,role,branch_id,must_change_password FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL").bind(s.data.userId).first(); if(!u)return json({error:"Authentication required"},401); return json({user:{id:u.id,fullName:u.full_name,email:u.email,role:u.role,branchId:u.branch_id,mustChangePassword:Boolean(u.must_change_password)},csrfToken:s.data.csrfToken}); }
   if(request.method==="POST"&&url.pathname==="/api/auth/logout"){ const s=await getSession(); if(!s?.data?.userId)return json({error:"Authentication required"},401); if(!csrfValid(s))return json({error:"Invalid request token"},403); await env.DB.prepare("DELETE FROM sessions WHERE sid=?").bind(s.sid).run(); return json({ok:true},200,{"set-cookie":"rahi.sid=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0"}); }
   if(request.method==="POST"&&url.pathname==="/api/auth/bootstrap"){if(!env.BOOTSTRAP_TOKEN||!env.SESSION_SECRET)return json({error:"Bootstrap and session secrets must be configured before owner setup"},503);const count=await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role='owner' AND deleted_at IS NULL AND is_active=1").first();if(Number(count?.n||0)>0)return json({error:"Initial owner is already configured"},409);const s=await getSession();if(!csrfValid(s))return json({error:"Invalid request token"},403);let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}if(typeof b.token!=="string"||!safeEq(b.token,env.BOOTSTRAP_TOKEN)||typeof b.fullName!=="string"||b.fullName.trim().length<2||b.fullName.length>100||typeof b.email!=="string"||b.email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email.trim())||typeof b.password!=="string"||b.password.length<12||b.password.length>128)return json({error:"Invalid setup details or authorization"},400);const exists=await env.DB.prepare("SELECT id FROM users WHERE email=? COLLATE NOCASE").bind(b.email.trim()).first();if(exists)return json({error:"Email already exists"},409);const branch=crypto.randomUUID(),uid=crypto.randomUUID(),pw=await hash(b.password);try{await env.DB.batch([env.DB.prepare("INSERT INTO branches(id,code,name,is_main) VALUES(?,?,?,1)").bind(branch,"MAIN-001","Main Branch"),env.DB.prepare("INSERT INTO users(id,full_name,email,password_hash,role,branch_id) VALUES(?,?,?,?, 'owner', ?)").bind(uid,b.fullName.trim(),b.email.trim().toLowerCase(),pw,branch),env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,event_type,target_type,target_id,branch_id,details_json) VALUES(?,?,?,?,?,?,?)").bind(crypto.randomUUID(),uid,"owner.bootstrap","user",uid,branch,'{"role":"owner"}')]);}catch{return json({error:"Owner setup failed"},500);}const sid=crypto.randomUUID(),data={userId:uid,csrfToken:b64(crypto.getRandomValues(new Uint8Array(32)))};const exp=await putSession(sid,data);const user=await env.DB.prepare("SELECT id,full_name,email,role,branch_id,must_change_password FROM users WHERE id=?").bind(uid).first();return json({user:{id:user.id,fullName:user.full_name,email:user.email,role:user.role,branchId:user.branch_id,mustChangePassword:Boolean(user.must_change_password)},csrfToken:data.csrfToken},201,{"set-cookie":await hmac(env.SESSION_SECRET,sid).then(sig=>sidCookie(sid,sig,exp))});}
+  // Owner-only email OTP reset. This remains disabled until Staging relay secrets are configured.
+  if(request.method==="POST"&&url.pathname==="/api/auth/password-reset/request"){
+    try{
+      if(!env.PASSWORD_RESET_RELAY_URL||!env.PASSWORD_RESET_RELAY_SECRET||!env.SESSION_SECRET)return json({error:"Password reset email service is not configured"},503);
+      let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      if(typeof b.email!=="string"||b.email.length>254)return json({error:"Invalid request"},400);
+      const email=b.email.trim().toLowerCase();
+      if(email!=="rahielitett@gmail.com")return json({ok:true,message:"If the Owner email is registered, a verification code will be sent."});
+      const owner=await env.DB.prepare("SELECT id,email FROM users WHERE email=? COLLATE NOCASE AND role='owner' AND is_active=1 AND deleted_at IS NULL").bind(email).first();
+      if(!owner)return json({ok:true,message:"If the Owner email is registered, a verification code will be sent."});
+      await env.DB.prepare("CREATE TABLE IF NOT EXISTS owner_password_resets (email_hash TEXT PRIMARY KEY, code_hash TEXT NOT NULL, expires_at INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, last_sent_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)").run();
+      const emailHash=await hmac(env.SESSION_SECRET,email), now=Date.now();
+      const old=await env.DB.prepare("SELECT last_sent_at FROM owner_password_resets WHERE email_hash=?").bind(emailHash).first();
+      if(old&&now-Number(old.last_sent_at)<60000)return json({ok:true,message:"If the Owner email is registered, a verification code will be sent."});
+      const rnd=crypto.getRandomValues(new Uint32Array(1))[0], code=String(rnd%1000000).padStart(6,"0");
+      const codeHash=await hmac(env.SESSION_SECRET,email+":"+code);
+      await env.DB.prepare("INSERT INTO owner_password_resets(email_hash,code_hash,expires_at,attempts,last_sent_at,updated_at) VALUES(?,?,?,0,?,?) ON CONFLICT(email_hash) DO UPDATE SET code_hash=excluded.code_hash,expires_at=excluded.expires_at,attempts=0,last_sent_at=excluded.last_sent_at,updated_at=excluded.updated_at").bind(emailHash,codeHash,now+600000,now,now).run();
+      const sent=await fetch(env.PASSWORD_RESET_RELAY_URL,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"send_owner_reset_code",to:email,code,secret:env.PASSWORD_RESET_RELAY_SECRET})});
+      const result=await sent.json().catch(()=>({}));
+      if(!sent.ok||result.ok!==true){await env.DB.prepare("DELETE FROM owner_password_resets WHERE email_hash=?").bind(emailHash).run();return json({error:"Could not send verification email. Please try again later."},502);}
+      return json({ok:true,message:"Verification code sent to the Owner email. It expires in 10 minutes."});
+    }catch(e){console.error("owner password reset request failed",String(e?.message||e));return json({error:"Password reset request failed"},500);}
+  }
+  if(request.method==="POST"&&url.pathname==="/api/auth/password-reset/complete"){
+    try{
+      if(!env.SESSION_SECRET)return json({error:"Password reset is unavailable"},503);
+      let b;try{b=await request.json()}catch{return json({error:"Invalid JSON"},400)}
+      if(b.email!=="rahielitett@gmail.com"||typeof b.code!=="string"||!/^\\d{6}$/.test(b.code)||typeof b.newPassword!=="string"||b.newPassword.length<12||b.newPassword.length>128)return json({error:"Enter the six-digit code and a password of at least 12 characters."},400);
+      const emailHash=await hmac(env.SESSION_SECRET,b.email), now=Date.now();
+      const row=await env.DB.prepare("SELECT code_hash,expires_at,attempts FROM owner_password_resets WHERE email_hash=?").bind(emailHash).first();
+      if(!row||Number(row.expires_at)<=now||Number(row.attempts)>=5){await env.DB.prepare("DELETE FROM owner_password_resets WHERE email_hash=?").bind(emailHash).run();return json({error:"Code is invalid or expired. Request a new code."},400);}
+      const candidate=await hmac(env.SESSION_SECRET,b.email+":"+b.code);
+      if(!safeEq(candidate,row.code_hash)){await env.DB.prepare("UPDATE owner_password_resets SET attempts=attempts+1,updated_at=? WHERE email_hash=?").bind(now,emailHash).run();return json({error:"Code is incorrect."},400);}
+      const owner=await env.DB.prepare("SELECT id,branch_id FROM users WHERE email=? COLLATE NOCASE AND role='owner' AND is_active=1 AND deleted_at IS NULL").bind(b.email).first();
+      if(!owner)return json({error:"Owner account is unavailable"},404);
+      const pw=await hash(b.newPassword);
+      await env.DB.batch([
+        env.DB.prepare("UPDATE users SET password_hash=?,must_change_password=0,updated_at=datetime('now') WHERE id=?").bind(pw,owner.id),
+        env.DB.prepare("DELETE FROM owner_password_resets WHERE email_hash=?").bind(emailHash)
+      ]);
+      const sessions=await env.DB.prepare("SELECT sid,sess FROM sessions").all();
+      for(const item of (sessions.results||[])){try{if(JSON.parse(item.sess)?.userId===owner.id)await env.DB.prepare("DELETE FROM sessions WHERE sid=?").bind(item.sid).run();}catch{}}
+      try{await env.DB.prepare("INSERT INTO audit_logs(id,actor_user_id,event_type,target_type,target_id,branch_id,details_json) VALUES(?,?,?,?,?,?,?)").bind(randomId(),owner.id,"auth.password_reset","user",owner.id,owner.branch_id,"{}").run();}catch{}
+      return json({ok:true,message:"Password updated. Please sign in with your new password."});
+    }catch(e){console.error("owner password reset completion failed",String(e?.message||e));return json({error:"Password reset failed"},500);}
+  }
   if(request.method==="POST"&&url.pathname==="/api/auth/login"){
 let loginStage="session-secret";try{
 if(!env.SESSION_SECRET)return json({error:"Session signing secret is not configured"},503);
